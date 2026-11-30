@@ -41,7 +41,7 @@ Settings-only link (no data; the user pastes the series or clicks "Try it with t
 - Settings chosen by expanding-window temporal cross-validation on the learning series (5 blocks, 4 folds), then refitted on the whole learning series. A forecast uses observations available at its issue time.
 - For solar data, preserve every time step. Night from (engine 1.4.0): "sun position" (latitude, longitude, UTC time of the first learning value, time stamp convention; night = sun below the horizon over the whole step, forecast 0 there; causal; scored daytime = sun above 5°), "observed zeros" (forecast 0 where the observation is 0; not causal, retrospective view), or "no night rule" (no coordinates; forecasts kept as computed). In a job: solar = {"scoreOn": "day", "night": "sun", "lat": -23.762, "lon": 133.875, "start": "2021-02-25T14:35Z", "stamp": "end"}.
 - Wilcoxon signed-rank test (paired, two-sided, normal approximation with tie and continuity corrections) between every pair of ticked models, on demand, on the absolute errors of the scored targets. p is the probability of a difference at least this large if both models were equally accurate; it ignores the size of the gain and is optimistic for correlated errors.
-- Full protocol, formulas, known limits and version history: https://frugalcast.cyrilvoyant.com/protocol.html
+- Full protocol, formulas, known limits and version history: https://frugalcast.cyrilvoyant.com/protocol
 - Every model has non-parametric conformal-style intervals: asymmetric by default, using separate conformal ranks of signed out-of-sample validation errors. Set interval.mode to "symmetric" for forecast ± a conformal-rank quantile of absolute errors; saved jobs record the mode explicitly. Gaussian intervals are a separate parametric option. Calibration pools the temporal cross-validation errors of folds 2 to 4 (the first fold, fitted on one fifth of the learning series only, is left out); settings selection uses all folds. Climatology always gets one global interval. This is neither the CV+ algorithm nor a separate split-conformal calibration block, and there is no formal coverage guarantee for dependent time series. Small phase groups fall back to global errors; unachievable global ranks yield explicit unbounded outputs. Bounds, centiles, PIT and approximate CRPS share the same distribution.
 - Conformal prediction tutorial by Cyril Voyant: https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/ (French: https://www.cyrilvoyant.com/fr/outils/prevision-probabiliste/). The tutorial uses a separate calibration block; the benchmark currently uses temporal cross-validation residuals.
 - Optional preparation: centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs a period). Outputs are mapped back to the original units. Persistence and climatology, the references, always use the series as it is.
@@ -85,7 +85,7 @@ Free for research, teaching and any non-commercial use, provided the tool is cit
 
 ## Limits
 
-See https://frugalcast.cyrilvoyant.com/protocol.html#limits. A learning and comparison tool, not investment or operational advice. Levels of trending series (prices) cannot be extrapolated by models fitted on levels; persistence is then hard to beat (NICE ≈ 1).
+See https://frugalcast.cyrilvoyant.com/protocol#limits. A learning and comparison tool, not investment or operational advice. Levels of trending series (prices) cannot be extrapolated by models fitted on levels; persistence is then hard to beat (NICE ≈ 1).
 
 ## Examples on the page
 
@@ -103,3 +103,8 @@ Unbounded results: JSON exports use the strings "Infinity" and "-Infinity", with
 Models fitted within validation folds use less data than the final model. This can make intervals conservative, particularly for models that improve with more training data; actual test coverage can also fall below the target. Do not tune the intervals on test observations.
 
 In the long test examples, coverage is often close to the target, but it can drift when a series changes regime. Validation models use less training data than the final fit and can produce conservative intervals. Neither a long test nor the conformal-style construction guarantees the nominal coverage for dependent series.
+
+
+## Input reduction (version 1.5.0)
+
+The Inputs block offers fixed windows or Auto and mutually exclusive None, mutual information (MI), direct-horizon partial correlation (PACF), or principal component analysis (PCA). Counts are rounded to the nearest integer, minimum1. Filters rank prepared learning data only; PCA percentage sets component count, not variance share. Complex AR PCA is fitted on real level lags only, with the same projection for volatility; this is an explicit FrugalCast extension. No general performance gain is claimed: reduction can degrade forecasts. Complete retained inputs, parameter definitions and approximate diagnostic tests are exported. Forecast CSV has # metadata lines; skip comments when reading it. Definitions and references: https://frugalcast.cyrilvoyant.com/protocol and https://frugalcast.cyrilvoyant.com/#inputSelectionInfo .

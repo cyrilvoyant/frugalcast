@@ -157,3 +157,23 @@ All models keep the same temporal cross-validation and final fit on the full lea
 Background: [Cyril Voyant’s conformal prediction tutorial](https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/), which uses a separate chronological calibration block. The score and symmetric construction agree; the calibration protocol differs as explained above.
 
 Cross-validation models use less training data than the final fit, so their errors can yield conservative intervals, especially for models that improve with more data. This is a possible explanation, not a guarantee: measured coverage can also fall below the target. Compare coverage and width on untouched test data.
+
+
+## Version 1.5.0: Inputs and export compatibility
+
+`inputSize` is `"0"` (one tenth), `"1"` (quarter), `"2"` (half), `"3"` (full period), or `"auto"`. The existing `search.inputs` and `fixed.inputs` fields are still read. For no period, the four candidate sizes come from the existing nonperiodic input grid (maximum32).
+
+`inputSelection: {"method":"mi", "keep":20}` selects none/mi/pacf/pca with a whole percentage 1–99 in the interface. Retained count is `max(1, Math.round(keep*M/100))`. With reduction, Size Auto uses the maximum candidate window, not four reduced-size CV trials. MI/PACF rank the prepared learning series once per horizon. PCA retains that NUMBER of components; measured explained variance is reported. Legacy `pca:true,pcaVar:0.2` is read as PCA20% components: **the meaning of pcaVar changed from variance share to component share**. PCA and filters cannot be combined. Legacy combined jobs retain their explicitly selected MI/PACF method; the obsolete PCA flag is ignored.
+
+Saved jobs may include `retainedInputs` (by horizon and model) and legacy `fittedInputs`, both informational only and ignored on reload. Rankings and fitted models are recomputed after Run. Metadata is omitted if current data/settings differ from the completed run. Result JSON contains raw chosen keys plus readable `parameters`, complete `inputs`, and diagnostic statistics. This job format does not serialize trained weights; FrugalCastLocal model artifacts are separate.
+
+Downloaded forecast CSV starts with comment lines beginning `#` containing version, reduction, percentage, size, preparation and each model's retained inputs/parameters/diagnostics. The matrix header and numeric rows are unchanged. In pandas use `pd.read_csv(path, comment='#')`; other readers must skip `#` lines before parsing the header.
+
+Plot diagnostics use scored targets only: squared Pearson correlation with Williams comparisons of signed correlations; chi-square approximate uniformity diagnostic on PIT bin masses; Jarque–Bera on forecast errors. Autocorrelation, small samples and multiple comparisons limit p-value interpretation. See `/protocol`.
+
+
+### ARMA reduction in1.5.0
+
+MI/PACF choose a subset of lags in Hannan–Rissanen stage2, plus the lagged innovation. Stage1 retains the long Yule–Walker AR with m=max(20,largest retained lag+1). Missing lag coefficients are zero in the unchanged recursive MA(1) forecast. PCA does not apply to ARMA; it retains its original fixed/Auto input rule. The optional moments estimator does not accept MI/PACF and reports an explicit error. None preserves the reference estimator.
+
+For complex-AR PCA, the real target is centered by the fit's learning-series mean and that mean is restored; imaginary target/volatility remain uncentered. Individual lag columns retain their own training-column means for PCA standardization.

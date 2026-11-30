@@ -26,13 +26,23 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.5.0
+
+- One **Inputs** block: the window size (a fraction of the period, or Auto by temporal cross-validation) and one input reduction, None, mutual information (MI), partial autocorrelation (PACF) or principal components (PCA). A gauge sets the share kept, from 1 %: max(1, round(p × M / 100)) lags or components.
+- MI and PACF rank the lags on the prepared learning series only (mean profile removed if chosen), once per horizon; the test series never enters the ranking. PCA keeps a number of components, not a share of variance.
+- Reduction works for AR, ELM, complex-valued AR (PCA fitted on the real part) and ARMA(p, 1) (MI or PACF lags in Hannan–Rissanen; no PCA). The inputs finally kept are shown on each model card and saved in the job file, the JSON and the CSV.
+- Each setting on the model cards has a short definition; a CV badge marks values chosen by cross-validation.
+- Short tests under the diagnostic plots: r² with Williams test against the best model, χ² test of PIT uniformity, Jarque–Bera test of the errors. p-values are indicative, since errors are autocorrelated.
+- CSV export starts with `#` comment lines (settings and kept inputs); read it with `pandas.read_csv(..., comment='#')`.
+- Six metrics ticked by default (nRMSE, nMAE, R², NICEΣ, PICP, nCRPS); all others stay available.
+
 ## What is new in 1.4.0
 
 - Night for solar series (GHI, GTI, PV), three choices: from the **sun position** (latitude, longitude, UTC time of the first value; causal, as in real use: forecasts 0 when the sun is below the horizon over the whole step, daytime scored when the sun is above 5°), from observed zeros (retrospective, as before), or no night rule.
 - Series to forecast taken later (for instance one year after the learning series): its first forecasts wait for a whole input window inside it. Right after the learning series, all sine/cosine inputs are kept. Not right after (later, or another site): two questions, read from the dates or confirmed by you: same day of the year, and same hour of the day (daily data: same day of the week; monthly data: same month). Not the same: no period, so no clock inputs and no cyclic model. Same hour only: the sine/cosine of the period kept, not the day of the week nor of the year. Both: all kept. The last learning values that do not fill a whole period are left out. With dates, only the period buttons that match the time step are active. The data check says what is used.
 - Are two models really different? Wilcoxon signed-rank test between every pair of ticked models, on demand under the scores, with what the p-value means and does not mean.
 - The JSON export holds the SHA-256 of the engine and of both series, the Wilcoxon pairs and the BibTeX references.
-- New page [protocol.html](https://frugalcast.cyrilvoyant.com/protocol.html): the protocol with its formulas, known limits and version history.
+- New page [protocol.html](https://frugalcast.cyrilvoyant.com/protocol): the protocol with its formulas, known limits and version history.
 - Alice Springs example: 12 days to learn and 5 to forecast (was 15 and 2), same 4,896 values.
 - Results of the "observed zeros" mode and of non-solar series are unchanged.
 
@@ -71,6 +81,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.3.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

@@ -1,11 +1,12 @@
 /* The page starts one coordinator. That worker can run at most four independent
    model workers. Serial fallback uses exactly the same engine and result schema. */
-importScripts('kalpha.js?v=1.4.1', 'engine.js?v=1.4.1');
+importScripts('kalpha.js?v=1.5.0', 'filters.js?v=1.5.0', 'engine.js?v=1.5.0');
 
 function run(job) {
-  let last = 0;
+  let last = 0; const finalInputs = new Map();
   try {
     const out = PredEngine.run(job, {
+      capture: ({id,h,r,ctx}) => { finalInputs.set(h+':'+id,PredEngine.inputMetadata(id,r,ctx.cfg,h)); },
       progress: (f, text) => {
         const now = Date.now();
         if (now - last > 120 || f >= 1) {
@@ -14,6 +15,7 @@ function run(job) {
         }
       },
     });
+    for(const horizon of out.horizons)for(const [id,m] of Object.entries(horizon.models)){const info=finalInputs.get(horizon.h+':'+id);if(info)m.finalInputs=info;}
     self.postMessage({ type: 'done', out });
   } catch (err) {
     self.postMessage({ type: 'error', message: err && err.message ? err.message : String(err) });
@@ -67,7 +69,7 @@ function parallel(job, limit) {
     worker.postMessage({ singleModel: true, job: { ...job, models: [tasks[index]] } });
   };
   try {
-    for (let i = 0; i < limit; i++) slots.push(new Worker('worker.js'));
+    for (let i = 0; i < limit; i++) slots.push(new Worker('worker.js?v=1.5.0'));
   } catch (_) {
     close();
     run(job);

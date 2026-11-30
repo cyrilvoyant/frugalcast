@@ -7,7 +7,7 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;min-width:1100px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;min-width:0}
 a{color:var(--link);text-underline-offset:3px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .wrap{max-width:1200px;margin:0 auto;padding:0 32px}
@@ -241,3 +241,26 @@ body.dropping::after{content:"Drop the .json job here";position:fixed;inset:12px
 #Tquick.gapoff{opacity:.45;pointer-events:none}#T:disabled{opacity:.6;cursor:not-allowed}
 #solStartTest.need{border-color:#b3261e;box-shadow:0 0 0 2px #b3261e33}
 #Tquick button:disabled{opacity:.35;cursor:not-allowed}
+.qa-preview{padding:12px 16px;border:1px solid #d9ba6b;border-left:4px solid #a27312;border-radius:8px;background:#fff9ec;color:#5b4618;font-size:.9rem}
+.input-selection{margin:14px 0 10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+.input-selection legend{font-weight:700;padding:0 5px}.input-selection legend small{font-size:.75rem;font-weight:400;color:var(--muted)}
+.input-keep-control{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:12px;margin-top:10px}
+.input-keep-control label{display:flex;justify-content:space-between;gap:12px}.input-keep-control output{font-weight:700;color:var(--link)}
+.input-keep-control input[type=range]{width:100%;padding:0;accent-color:var(--link)}
+.keep-gauge{width:96px;height:58px}.keep-gauge path{fill:none;stroke-width:8;stroke-linecap:round}.keep-gauge .track{stroke:var(--line)}.keep-gauge .value{stroke:var(--link)}.keep-gauge text{fill:var(--ink);font-size:15px;font-weight:700}
+.feature-detail{margin:.35rem 0;padding:.35rem .5rem;background:var(--soft);font-size:.78rem;line-height:1.45;max-height:9rem;overflow:auto;overflow-wrap:anywhere}
+.feature-cell{min-width:170px;max-width:310px;white-space:normal!important;font-size:.75rem;overflow-wrap:anywhere}
+@media(max-width:620px){.input-keep-control{grid-template-columns:75px 1fr;gap:8px}.keep-gauge{width:75px}}
+
+/* QA interactive input gauge: pointer and keyboard operation. */
+.keep-gauge{touch-action:none;cursor:pointer;user-select:none}.keep-gauge:focus-visible{outline:3px solid var(--link);outline-offset:4px;border-radius:8px}
+
+/* Responsive layout: calculation and exports remain available on narrow screens. */
+@media(max-width:1000px){.four,.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar .wrap{flex-wrap:wrap}.topbar nav{flex-wrap:wrap;gap:10px}.four>*,.two>*,.plots>*{min-width:0}}
+@media(max-width:620px){.wrap{padding-left:14px;padding-right:14px}.four,.two,.kpis,.prep,.plots{grid-template-columns:minmax(0,1fr)}.topbar nav{margin-left:0}#status{min-width:0}.card{min-width:0}.plots figure{min-width:0}.hero h1{overflow-wrap:anywhere}textarea,select,input{max-width:100%}.diagnostic-test{overflow-wrap:anywhere}}
+
+@media(max-width:620px){.hero{padding:22px 18px}.hero-side,.vthumb{max-width:100%}.sets .tried{overflow-x:auto}.sets table{min-width:0}}
+
+@media(max-width:620px){.jobs{max-width:100%;min-width:0;flex-wrap:wrap}.jobs .chk{white-space:normal}.jobhelp{white-space:normal;overflow-wrap:anywhere}}
+
+@media(max-width:620px){.runbar .jobs{flex-basis:100%;width:100%;margin-left:0}.runbar{flex-wrap:wrap}}

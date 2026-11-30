@@ -12,6 +12,61 @@
 (function (root) {
   'use strict';
   const E = {};
+  // QA preview only. Ranking uses the prepared learning series only, as decided by Cyril.
+  // Validation folds therefore share this supervised ranking; the held-out test never enters it.
+  E.FEATURE_SELECTION_PREVIEW = true;
+  const inputSelections = new WeakMap();
+  function selectedInputs(ctx, h) { return inputSelections.get(ctx.cfg)?.get(h) || null; }
+  function prepareInputSelection(job, prepared) {
+    const c = job.cfg, option = c.inputSelection?.method && c.inputSelection.method !== 'none' ? c.inputSelection : c.pca ? { method: 'pca', keep: 100 * (c.pcaVar ?? 0.95) } : c.inputSelection;
+    inputSelections.delete(c);
+    if (!option || option.method === 'none') return;
+    if (!['mi', 'pacf', 'pca'].includes(option.method)) throw new Error('Input selection: choose none, mi, pacf or pca.');
+    if (!Number.isFinite(option.keep) || option.keep < 1 || option.keep > 100) throw new Error('Input selection: keep must be a percentage from 1 to 100.');
+    if (!job.models.some(id => id === 'ar' || id === 'arma' || id === 'complexar' || M[id]?.isELM || M[id]?.isELMv)) return;
+    const learning = Array.from(prepared.S.subarray(0, prepared.Ntr));
+    const filters = root.FrugalCastFilters || (typeof require === 'function' ? require('./filters.js') : null);
+    if (!filters) throw new Error('Input selection preview: filters.js was not loaded.');
+    const pool = c.opt.inputs ? Math.max(...E.inputOptions(c.T)) : c.lbFixed, byHorizon = new Map();
+    if (!Number.isInteger(pool) || pool < 1) throw new Error('Input reduction: invalid input size.');
+    for (const h of c.horizons) {
+      if (option.method === 'pca') {
+        byHorizon.set(h, { method: 'pca', keep: option.keep, pool, lags: Array.from({ length: pool }, (_, i) => i + 1) });
+        continue;
+      }
+      const ranking = option.method === 'mi' ? filters.rankMI(learning, pool, h) : filters.rankPACF(learning, pool, h);
+      byHorizon.set(h, { method: option.method, keep: option.keep, pool, rankedOn: 'prepared learning series', preparation: c.prep || 'none', lags: filters.keepLags(ranking, option.keep),
+        scores: ranking.scores, nmi: ranking.ranking.slice().sort((a, b) => a.lag - b.lag).map(x => x.nmi ?? null),
+        bins: ranking.bins, n: ranking.n, notes: ranking.notes, algorithm: ranking.algorithm || 'histograms',
+        fallbackReason: ranking.fallbackReason, undefinedLags: ranking.ranking.filter(x => x.valid === false).map(x => x.lag) });
+    }
+    inputSelections.set(c, byHorizon);
+  }
+  function chosenInputDetails(ctx, h, row) {
+    const selection = selectedInputs(ctx, h), chosen = {};
+    if (selection) Object.assign(chosen, { inputs: selection.lags.length, maxLag: Math.max(...selection.lags),
+      lags: selection.lags.slice(), inputSelection: selection.method, inputKeep: selection.keep });
+    if (row?.P) Object.assign(chosen, { 'PCA components': row.k,
+      pcaComponents: row.k, pcaVariance: row.explainedVariance, pcaKeep: selection?.keep });
+    return chosen;
+  }
+
+  // Descriptive metadata is requested by the UI/kit capture hook; scientific outputs
+  // from E.run remain byte-for-byte unchanged when reduction is off.
+  E.inputMetadata=function(id,r,cfg,h){
+    const state=r.fittedState||{},chosen=r.chosen||{};
+    if(id==='par'&&state.W)return {kind:'optimized',criterion:'BIC',byPhase:state.W.map((w,phase)=>({phase,order:w.length,lags:Array.from({length:w.length},(_,i)=>i+1),zeroCoefficients:Array.from(w).every(v=>v===0)})),recursive:true};
+    if(id==='arma'&&state.phi)return {kind:state.selectionMethod||'optimized',criterion:state.selectedLags?'reduction':cfg.opt.inputs?'CV':'fixed',order:state.phi.length,lags:state.selectedLags||Array.from({length:state.phi.length},(_,i)=>i+1),recursive:true,innovationLag:1,hrOrder:state.hrOrder};
+    const row=state.row||state.complexRow;
+    if(row){const lags=row.lags?Array.from(row.lags).sort((a,b)=>a-b):Array.from({length:row.mu.length},(_,i)=>i+1);
+      return {kind:chosen.inputSelection||'none',criterion:chosen.inputSelection?'reduction':cfg.opt.inputs?'CV':'fixed',lags,keep:chosen.inputKeep,pcaComponents:row.P?row.k:undefined,explainedVariance:row.explainedVariance,pcaDefinition:row.pcaDefinition};}
+    if(id==='complexar')return {kind:'none',criterion:'article',lags:[1,2,3,4,5,6]};
+    if(id==='artu')return {kind:'none',criterion:'article',lags:[1,h+1]};
+    if(['persistence','cliper'].includes(id))return {kind:'none',criterion:'fixed',lags:[1]};
+    if(['cyclic','blendcorr','blendls','gap'].includes(id)){const lag=cfg.T*Math.ceil(h/cfg.T)-h+1;return {kind:'none',criterion:'fixed',lags:id==='cyclic'?[lag]:[...new Set([1,lag])].sort((a,b)=>a-b)};}
+    if(id==='es'&&state.mx)return {kind:'optimized',criterion:cfg.opt.smooth?'CV':'fixed',lags:Array.from({length:state.mx},(_,i)=>i+1)};
+    return null;
+  };
 
   // ---------- random numbers (same as the Python reference) ----------
   function mulberry32(seed) {
@@ -259,7 +314,8 @@
      t0 leaves room for the longest input window and for one cycle, so that every model is scored on the same samples. */
   E.samples = function (ctx, h) {
     // the inputs actually offered (a fixed value outside the grid, or 2 periods in FrugalCast Local, may be longer than the default grid)
-    const T = ctx.T, lbMax = Math.max(...(ctx.cfg && ctx.cfg.lbOpts || E.inputOptions(T)));
+    const T = ctx.T, selection = selectedInputs(ctx, h);
+    const lbMax = Math.max(...(ctx.cfg && ctx.cfg.lbOpts || E.inputOptions(T)), selection ? selection.pool : 0);
     // also room for ARTU (t - h) and for the longest exponential smoothing window (48 values)
     const t0 = Math.max(lbMax - 1, T * Math.ceil(h / Math.max(T, 1)) - h, h, 47, 0);
     const tr = [], te = [];
@@ -314,7 +370,7 @@
   function timeFeat(ctx, j) {
     const T = ctx.T, c = ctx.cfg, f = [];
     if (ctx.pos) j = ctx.pos(j);
-    if (T >= 2) { const a = 2 * Math.PI * (j % T) / T; f.push(Math.sin(a), Math.cos(a)); }
+    if (T >= 2 && c.hourly !== false) { const a = 2 * Math.PI * (j % T) / T; f.push(Math.sin(a), Math.cos(a)); }
     if (T < 2) return f; // non-periodic series: no time features
     if (c.weekly) { const a = 2 * Math.PI * (Math.floor(j / T) % 7) / 7; f.push(Math.sin(a), Math.cos(a)); } // day of the week, 0 to 6 from the first day (Cyril, 2026-11-25: one value per day, not the hour in the week)
     if (c.annual) { const d = Math.floor(j / T) % 365.25, a = 2 * Math.PI * d / 365.25; f.push(Math.sin(a), Math.cos(a)); }
@@ -322,22 +378,27 @@
   }
   /* design rows for issue times `ts`: standardized lags (stats of the learning rows `trTs`) + time features of the target */
   function rowMaker(ctx, trTs, LB, h, withTime) {
+    const selection = selectedInputs(ctx, h);
+    const lagNumbers = selection ? selection.lags.slice().sort((a, b) => b - a) : null;
+    if (selection) LB = lagNumbers.length;
     const S = ctx.S, mu = new Float64Array(LB), sd = new Float64Array(LB);
     for (let k = 0; k < LB; k++) {
-      let s = 0; for (const t of trTs) s += S[t - LB + 1 + k]; mu[k] = s / trTs.length;
-      let v = 0; for (const t of trTs) { const d = S[t - LB + 1 + k] - mu[k]; v += d * d; }
+      let s = 0; for (const t of trTs) s += S[lagNumbers ? t - lagNumbers[k] + 1 : t - LB + 1 + k]; mu[k] = s / trTs.length;
+      let v = 0; for (const t of trTs) { const d = S[lagNumbers ? t - lagNumbers[k] + 1 : t - LB + 1 + k] - mu[k]; v += d * d; }
       sd[k] = Math.sqrt(v / (trTs.length - 1)) || 1;
     }
-    const lags = t => { const r = []; for (let k = 0; k < LB; k++) r.push((S[t - LB + 1 + k] - mu[k]) / sd[k]); return r; };
-    // optional PCA of the standardized lags (fitted on the rows trTs only), keeping cfg.pcaVar of the variance
-    let P = null, K = LB;
-    if (ctx.cfg.pca && LB > 1) {
+    const lags = t => { const r = []; for (let k = 0; k < LB; k++) r.push((S[lagNumbers ? t - lagNumbers[k] + 1 : t - LB + 1 + k] - mu[k]) / sd[k]); return r; };
+    // QA PCA: keep a fixed count of components, fitted on this fold's training rows only.
+    let P = null, K = LB, explainedVariance = null;
+    if (selection?.method === 'pca') {
       const C = new Float64Array(LB * LB);
       for (const t of trTs) { const r = lags(t); for (let i = 0; i < LB; i++) for (let j = 0; j <= i; j++) C[i * LB + j] += r[i] * r[j]; }
       for (let i = 0; i < LB; i++) for (let j = 0; j <= i; j++) { C[i * LB + j] /= (trTs.length - 1); C[j * LB + i] = C[i * LB + j]; }
       const { vals, vecs } = eigSym(C, LB), tot = vals.reduce((a, b) => a + Math.max(b, 0), 0);
-      let cum = 0; K = 0; while (K < LB && cum < (ctx.cfg.pcaVar || 0.95) * tot) cum += Math.max(vals[K++], 0);
-      P = vecs.slice(0, Math.max(1, K)); K = P.length;
+      K = Math.max(1, Math.round(selection.keep * LB / 100));
+      const cum = vals.slice(0, K).reduce((a, b) => a + Math.max(b, 0), 0);
+      explainedVariance = tot > 0 ? cum / tot : 0;
+      P = vecs.slice(0, K);
     }
     const f = t => {
       let r = lags(t);
@@ -345,7 +406,10 @@
       return withTime ? r.concat(timeFeat(ctx, t + h)) : r;
     };
     f.k = K;
+    f.inputCount = LB;
     f.state = { mu, sd, P, k: K };
+    if (P) Object.assign(f.state, { explainedVariance, componentKeep: selection.keep });
+    if (selection) Object.assign(f.state, { lags: lagNumbers, inputSelection: { method: selection.method, keep: selection.keep, pool: selection.pool } });
     return f;
   }
   /* symmetric eigen-decomposition (cyclic Jacobi); eigenvectors sorted by decreasing eigenvalue */
@@ -374,6 +438,7 @@
   }
   const fitSeries = (ctx, ts, h) => Array.from(ctx.S.subarray(0, ts[ts.length - 1] + h + 1)); // values known when fitting
   function designRows(f, ts, LB, padPca) {
+    LB = f.inputCount === undefined ? LB : f.inputCount;
     if (!padPca || f.k === LB) return ts.map(f);
     // Keep one random input layer across folds whose PCA retain different numbers of components.
     const zeros = new Array(LB - f.k).fill(0);
@@ -618,7 +683,10 @@
     //  r1 = -theta/(1+theta^2), invertible root. Outside the feasible range (|r1| > 0.5),
     //  theta = -sign(r1) is the tool's boundary convention, not a real root. Large p can diverge.
     fit: (ctx, h, ts, p) => {
-      const S = ctx.S, N = ctx.N, end = ts[ts.length - 1] + h, P = p.LB, per = ctx.T >= 2 ? ctx.T : 1;
+      const requested=selectedInputs(ctx,h),selection=requested&&['mi','pacf'].includes(requested.method)?requested:null;
+      if(selection&&ctx.cfg.armaMethod==='moments')throw new Error('ARMA input reduction is defined for Hannan–Rissanen only; choose HR or None.');
+      const kept=selection?selection.lags:null;
+      const S = ctx.S, N = ctx.N, end = ts[ts.length - 1] + h, P = kept?Math.max(...kept):p.LB, per = ctx.T >= 2 ? ctx.T : 1;
       const sea = new Float64Array(per), cnt = new Float64Array(per); // classical decomposition (Brockwell and Davis, Section 1.5.2): mean of each phase
       for (let j = 0; j <= end; j++) { sea[j % per] += S[j]; cnt[j % per]++; }
       for (let k = 0; k < per; k++) sea[k] = cnt[k] ? sea[k] / cnt[k] : 0;
@@ -629,10 +697,12 @@
         const Am = new Float64Array(m * m), bm = new Float64Array(m); for (let i = 0; i < m; i++) { bm[i] = Rm[i + 1]; for (let j = 0; j < m; j++) Am[i * m + j] = Rm[Math.abs(i - j)]; }
         const al = solveSym(Am, m, bm, m) || new Float64Array(m), z = new Float64Array(N);
         for (let j = m; j < N; j++) { let s = w[j]; for (let i = 0; i < m; i++) s -= al[i] * w[j - 1 - i]; z[j] = s; }
-        const rows = [], ys = []; for (let j = m + 1; j <= end; j++) { const r = []; for (let i = 0; i < P; i++) r.push(w[j - 1 - i]); r.push(z[j - 1]); rows.push(r); ys.push(w[j]); }
+        const rows = [], ys = []; for (let j = m + 1; j <= end; j++) { const r = []; if(kept){for(const lag of kept)r.push(w[j-lag]);}else for (let i = 0; i < P; i++) r.push(w[j - 1 - i]); r.push(z[j - 1]); rows.push(r); ys.push(w[j]); }
         // a non-invertible MA(1) (|theta| > 1) has the same autocovariances as the invertible one with 1/theta (Brockwell and Davis, Section 3.1):
         // the innovations recursion needs the invertible form, so theta is replaced by 1/theta
-        const c = lstsq(rows, ys, P + 1), phi = c.slice(0, P), th = Math.abs(c[P]) > 1 ? 1 / c[P] : c[P], a = new Float64Array(N);
+        const count=kept?kept.length:P,c = lstsq(rows, ys, count + 1),phi=kept?new Float64Array(P):c.slice(0,P);
+        if(kept)kept.forEach((lag,i)=>{phi[lag-1]=c[i];});
+        const th = Math.abs(c[count]) > 1 ? 1 / c[count] : c[count], a = new Float64Array(N);
         for (let j = P; j < N; j++) { let s = w[j]; for (let i = 0; i < P; i++) s -= phi[i] * w[j - 1 - i]; a[j] = s - th * a[j - 1]; }
         const buf = new Float64Array(P + h);
         const f = t => {
@@ -640,7 +710,7 @@
           for (let k = 1; k <= h; k++) { let s = k === 1 ? th * a[t] : 0; for (let i = 0; i < P; i++) s += phi[i] * buf[P - 2 + k - i]; buf[P - 1 + k] = s; }
           return buf[P - 1 + h] + sea[(t + h) % per];
         };
-        f.theta = th; return fitted(f, { phi, sea, innovation: a[end], signTheta: th });
+        f.theta = th; return fitted(f, { phi, sea, innovation: a[end], signTheta: th, ...(selection?{selectedLags:kept.slice(),selectionMethod:selection.method,selectionKeep:selection.keep,hrOrder:m}: {}) });
       }
       const R = new Float64Array(2 * P + 3); for (let k = 0; k < R.length; k++) R[k] = k === 0 ? 1 : acf(x, k);
       const rho = k => R[Math.abs(k)];
@@ -669,6 +739,7 @@
     // complex AR with 6 coefficients, complex least squares with lambda = 3.74; interval y_hat +/- mu sigma_hat, mu calibrated on the learning data
     // (here: conformal quantiles of the residuals divided by sigma_hat). Without clear sky: kappa = series / its sd on the fit part.
     fit: (ctx, h, ts) => {
+      if (selectedInputs(ctx, h)) return fitReducedComplex(ctx, h, ts);
       const S = ctx.S, x = fitSeries(ctx, ts, h), s = sd1(x) || 1, tau = 30, p = 6, lam = 3.74, N = ctx.N;
       const sg = new Float64Array(N), d = new Float64Array(N); for (let i = 1; i < N; i++) d[i] = (S[i] - S[i - 1]) / s;
       let a1 = 0, a2 = 0, state;
@@ -697,6 +768,42 @@
       return fitted(f, { ...state, c, floor, s, tau, p });
     },
   };
+  // QA extension: MI/PACF complex lags, or PCA fitted on real level lags only.
+  // This is explicitly an extension, not the six-lag model of the reference paper.
+  function fitReducedComplex(ctx,h,ts){
+    const selection=selectedInputs(ctx,h),S=ctx.S,x=fitSeries(ctx,ts,h),s=sd1(x)||1,tau=30,N=ctx.N;
+    const lags=selection.lags.slice(),history=Math.max(...lags),sg=new Float64Array(N),d=new Float64Array(N);
+    for(let i=1;i<N;i++)d[i]=(S[i]-S[i-1])/s;
+    let a1=0,a2=0,state;
+    for(let i=1;i<N;i++){
+      a1+=d[i];a2+=d[i]*d[i];if(i>tau){a1-=d[i-tau];a2-=d[i-tau]**2;}
+      const n=Math.min(i,tau);sg[i]=n>1?Math.sqrt(Math.max(0,(a2-a1*a1/n)/(n-1))):0;
+      if(i===ctx.Ntr-1)state={a1,a2,deltas:d.slice(Math.max(1,i-tau+1),i+1),sigmas:sg.slice(i-history+1,i+1)};
+    }
+    const row={lags,P:null,k:lags.length},train=ts.filter(t=>t-history+1>=1);
+    if(!train.length)throw new Error('Complex AR reduction: insufficient learning history for candidate lags.');
+    if(selection.method==='pca'){
+      const basis=rowMaker(ctx,train,selection.pool,h,false).state;
+      Object.assign(row,{lags:basis.lags,P:basis.P,k:basis.k,mur:Array.from(basis.mu,v=>v/s),sd:Array.from(basis.sd,v=>v/s),explainedVariance:basis.explainedVariance,
+        pcaDefinition:'PCA fitted on the real part (level lags) only; same projection applied to the imaginary part; the level target is centred with the learning mean and the mean is added back'});
+    }
+    const features=t=>{
+      let re=row.lags.map(lag=>S[t-lag+1]/s),im=row.lags.map(lag=>sg[t-lag+1]);
+      if(row.P){re=re.map((v,j)=>(v-row.mur[j])/row.sd[j]);im=im.map((v,j)=>v/row.sd[j]);
+        re=row.P.map(v=>v.reduce((sum,w,j)=>sum+w*re[j],0));im=row.P.map(v=>v.reduce((sum,w,j)=>sum+w*im[j],0));}
+      return {r:re,i:im};
+    };
+    const targetMean=row.P?mean(x)/s:0;
+    const p=row.k,Ar=new Float64Array(p*p),Ai=new Float64Array(p*p),br=new Float64Array(p),bi=new Float64Array(p);
+    for(const t of train){const z=features(t),yr=S[t+h]/s-targetMean,yi=sg[t+h];
+      for(let i=0;i<p;i++){const xr=z.r[i],xi=z.i[i];br[i]+=xr*yr+xi*yi;bi[i]+=xr*yi-xi*yr;
+        for(let j=0;j<p;j++){Ar[i*p+j]+=xr*z.r[j]+xi*z.i[j];Ai[i*p+j]+=xr*z.i[j]-xi*z.r[j];}}}
+    for(let i=0;i<p;i++)Ar[i*p+i]+=3.74;
+    const c=csolve(Ar,Ai,br,bi,p),floor=.05*(mean(Array.from(sg.subarray(1,x.length)))||1);
+    const zhat=t=>{const z=features(t);let r=0,im=0;for(let i=0;i<p;i++){r+=c.r[i]*z.r[i]-c.i[i]*z.i[i];im+=c.r[i]*z.i[i]+c.i[i]*z.r[i];}return [r,im];};
+    const f=t=>(zhat(t)[0]+targetMean)*s;f.scale=t=>Math.max(Math.abs(zhat(t)[1]),floor)*s;
+    return fitted(f,{...state,c,floor,s,tau,p,history,targetMean,complexRow:row});
+  }
   function csolve(Ar0, Ai0, br0, bi0, n) { // complex Gaussian elimination with partial pivoting
     const Ar = Float64Array.from(Ar0), Ai = Float64Array.from(Ai0), br = Float64Array.from(br0), bi = Float64Array.from(bi0);
     for (let c = 0; c < n; c++) {
@@ -955,11 +1062,12 @@
     }
     if (!best) throw new Error('No finite candidate for ' + m.name + '.');
     const f = m.fit(ctx, h, tr, best.p);
-    return { tried: grid.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, chosen: Object.assign(f.theta !== undefined ? { theta: +f.theta.toFixed(4) } : {}, f.orders ? { 'orders p(h)': `${Math.min(...f.orders)} to ${Math.max(...f.orders)}, median ${f.orders.slice().sort((x, y) => x - y)[f.orders.length >> 1]}` } : {}, best.p), scale: f.scale ? smp.te.map(t => f.scale(t)) : null };
+    return { tried: grid.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, chosen: Object.assign(f.theta !== undefined ? { theta: +f.theta.toFixed(4) } : {}, f.orders ? { 'orders p(h)': `${Math.min(...f.orders)} to ${Math.max(...f.orders)}, median ${f.orders.slice().sort((x, y) => x - y)[f.orders.length >> 1]}` } : {}, best.p, m === M.complexar && selectedInputs(ctx,h) ? { ...chosenInputDetails(ctx,h,f.state.complexRow), extension: 'input-reduced complex AR', ...(f.state.complexRow.pcaDefinition ? { pcaDefinition:f.state.complexRow.pcaDefinition } : {}) } : {}), scale: f.scale ? smp.te.map(t => f.scale(t)) : null };
   }
 
   function runAR(ctx, m, h, smp, clip, progress) {
-    const tr = smp.tr, lbs = ctx.cfg.opt.inputs ? ctx.cfg.lbOpts : [ctx.cfg.lbFixed];
+    const requested=selectedInputs(ctx,h),selection=(m===M.ar||(m===M.arma&&requested?.method!=='pca'))?requested:null;
+    const tr = smp.tr, lbs = selection ? [selection.pool] : ctx.cfg.opt.inputs ? ctx.cfg.lbOpts : [ctx.cfg.lbFixed];
     let best = null; const tried = [];
     for (const LB of lbs) {
       const resid = [], sc = [];
@@ -979,7 +1087,8 @@
     const f = m.fit(ctx, h, tr, { LB: best.LB, _trTs: tr });
     const chosen = { inputs: best.LB }; if (f.theta !== undefined) chosen.theta = +(+f.theta).toFixed(4);
     if (ctx.cfg.pca && f.state && f.state.row && f.state.row.P) chosen['PCA components'] = f.state.row.k; // K of the 95 % PCA, shown next to the lags
-    return { tried: lbs.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, chosen, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, nparams: best.LB + 1 + timeFeat(ctx, 0).length };
+    if (m === M.ar || (m===M.arma&&selection)) Object.assign(chosen, chosenInputDetails(ctx, h, f.state?.row));
+    return { tried: lbs.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, chosen, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, nparams: (selection ? (m===M.arma?selection.lags.length:f.state.row.k) : best.LB) + 1 + timeFeat(ctx, 0).length };
   }
 
   function elmParameters(m, cfg) {
@@ -1007,9 +1116,10 @@
 
   function runELM(ctx, m, h, smp, clip, progress, shouldStop) {
     const c = ctx.cfg, tr = smp.tr, activation = ACT[c.act] || ACT.sigmoid;
-    const lbs = c.opt.inputs ? c.lbOpts : [c.lbFixed];
+    const selection = selectedInputs(ctx, h), searchInputs = c.opt.inputs && !selection;
+    const lbs = selection ? [selection.pool] : c.opt.inputs ? c.lbOpts : [c.lbFixed];
     const nhs = c.opt.neurons ? c.nhOpts : [c.nhFixed];
-    const ncand = (c.opt.inputs || c.opt.neurons) ? c.ncand : c.ncandFixed;
+    const ncand = (searchInputs || c.opt.neurons) ? c.ncand : c.ncandFixed;
     const nMax = Math.max(...nhs), rnd = mulberry32((c.seed + h) >>> 0);
     const options = nhs.flatMap(n => elmParameters(m, c).map(params => ({ n, params })));
     const calibrationSize = smp.folds.reduce((size, { a, b }) => size + b - a, 0);
@@ -1045,7 +1155,7 @@
         for (const [i, { n, params }] of options.entries()) {
           const cvFolds = foldResults[i];
           const cv = mean(cvFolds.filter(f => f.n).map(f => f.rmse / ctx.scale));
-          tried.push(Object.assign({ inputs: LB, neurons: n }, params.ridge === 'gcv' ? { ridge: 'GCV' } : params, { candidate, cv, cvFolds }));
+          tried.push(Object.assign({ inputs: LB, neurons: n }, selection ? { ...chosenInputDetails(ctx, h, null), candidatePool: selection.pool } : {}, params.ridge === 'gcv' ? { ridge: 'GCV' } : params, { candidate, cv, cvFolds }));
           if (Number.isFinite(cv) && (!best || cv < best.cv)) {
             best = { cv, LB, candidate, n, params, layer, resid: residuals[i], cvFolds };
           }
@@ -1064,7 +1174,7 @@
     const xTest = designRows(row, smp.te, LB, true), testHidden = hidden(xTest, layer, activation, nMax);
     const pred = smp.te.map((_, row) => clip(predict(testHidden, row)));
     const settings = params.ridge === 'gcv' ? { 'ridge λ (GCV)': +predict.lambda.toPrecision(3) } : params;
-    return { tried: tried.length > 1 ? tried : [], pred, resid, cv, cvFolds: best.cvFolds, chosen: { inputs: LB, ...(ctx.cfg.pca && row.state && row.state.P ? { 'PCA components': row.k } : {}), neurons: n, ...settings, candidate },
+    return { tried: tried.length > 1 ? tried : [], pred, resid, cv, cvFolds: best.cvFolds, chosen: { inputs: LB, ...(ctx.cfg.pca && row.state && row.state.P ? { 'PCA components': row.k } : {}), neurons: n, ...settings, candidate, ...chosenInputDetails(ctx, h, row.state) },
       nparams: n * (x[0].length + 2), fittedState: { row: row.state, layer, n, nMax, fit: predict.state } };
   }
 
@@ -1346,10 +1456,12 @@
     if (gapTrim) job = Object.assign({}, job, { train: job.train.slice(0, job.train.length - gapTrim) });
     const Sorig = Float64Array.from(job.train.concat(job.test));
     const ctx = preparedContext(Sorig, job.train.length, cfg);
+    prepareInputSelection(job,ctx);
     const { center: m0, scale: s0, origNonneg, clip: clipO } = ctx;
     cfg.lbOpts = cfg.lbOpts || E.inputOptions(cfg.T);
     const clip = (cfg.clip !== false && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
     const out = { horizons: [], skipped: [], nonneg: origNonneg, prep: { mean: m0, sd: s0, profile: ctx.prof ? Array.from(ctx.prof) : undefined } };
+    if (inputSelections.has(cfg)) out.inputSelection = Array.from(inputSelections.get(cfg), ([h, value]) => ({ h, ...value }));
     if (gapTrim) out.gapTrim = gapTrim;
     if (cfg.gap && cfg.weekly && cfg.gapSameDay !== true) throw new Error('The series to forecast does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
     if (cfg.gap && cfg.annual && cfg.gapSameDay !== true) throw new Error('The series to forecast was taken later: the day of the year can be used only when both series start on the same day of the year and at the same hour (confirm it, or untick “annual”).');
@@ -1399,7 +1511,7 @@
       if (m.needs && cfg.T >= 2) { const why = m.needs(job, cfg); if (why) { out.skipped.push({ id, name: m.name, why }); continue; } }
       if (m.needsCycle && cfg.T < 2) { out.skipped.push({ id, name: m.name, why: 'needs a period, and the series was declared non-periodic (or with fewer than 2 steps per period)' }); continue; }
       if (m.needsPositive && !ctx.S.subarray(0, ctx.Ntr).every(v => v > 0)) { out.skipped.push({ id, name: m.name, why: 'needs strictly positive values' }); continue; }
-      if (m.needsNonneg && !ctx.nonneg) { out.skipped.push({ id, name: m.name, why: 'needs values ≥ 0 (its transform takes the logarithm of y + c)' + (m0 !== 0 || ctx.prof ? '; use the series as it is, not centred' : '') }); continue; }
+      if (m.needsNonneg && !ctx.nonneg) { out.skipped.push({ id, name: m.name, why: 'needs values ≥ 0 (its transform takes the logarithm of y + c)' + (m0 !== 0 || ctx.prof ? (ctx.prof ? '; use the series as it is, not centred nor with the mean profile removed' : '; use the series as it is, not centred') : '') }); continue; }
       if (m.needsCycle && job.train.length < 3 * cfg.T) { out.skipped.push({ id, name: m.name, why: 'needs at least three periods in the learning series' }); continue; }
       ids.push(id);
     }
