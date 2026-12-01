@@ -26,6 +26,13 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.5.3
+
+- No change to the results: `engine.js` is identical to 1.5.2.
+- Main page: wider layout, equations typeset with KaTeX as in the protocol, the equation of each of the 20 metrics, the BIC of PAR written out.
+- New section "Words used on this page": short definitions of the terms used by the settings and the results.
+- How to read the p-values of the plot tests (PIT chi-square, Williams, Jarque–Bera); clearer Reduction menu and help.
+
 ## What is new in 1.5.2
 
 - Complex-valued AR: coefficients fitted by unpenalized complex least squares (λ = 0; minimum-norm solution when the design is rank-deficient) instead of the reference ridge λ = 3.74. This is a stated FrugalCast choice; on the examples the nRMSE changes are small, in both directions. Other models are unchanged.
@@ -95,6 +102,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.2) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.3) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

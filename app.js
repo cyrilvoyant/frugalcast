@@ -66,6 +66,28 @@
     ['ncrps', 'nCRPS', 'fraction', 'prob', 'min', 'CRPS divided by the mean (or the standard deviation) of the observations.'],
   ];
   const MDEF = Object.fromEntries(MET.map(m => [m[0], m]));
+  const MEQ = {
+    rmse: String.raw`\mathrm{RMSE}=\sqrt{\frac1n\sum_{i=1}^{n}(y_i-\hat y_i)^2}`,
+    nrmse: String.raw`\mathrm{nRMSE}=\frac{\mathrm{RMSE}}{D}`,
+    mae: String.raw`\mathrm{MAE}=\frac1n\sum_{i=1}^{n}\lvert y_i-\hat y_i\rvert`,
+    nmae: String.raw`\mathrm{nMAE}=\frac{\mathrm{MAE}}{D}`,
+    mbe: String.raw`\mathrm{MBE}=\frac1n\sum_{i=1}^{n}(\hat y_i-y_i)`,
+    nmbe: String.raw`\mathrm{nMBE}=\frac{\mathrm{MBE}}{D}`,
+    maxae: String.raw`\mathrm{MaxAE}=\max_{i}\lvert y_i-\hat y_i\rvert`,
+    r2: String.raw`R^2=1-\frac{\mathrm{SSE}}{\mathrm{SST}}=1-\frac{\sum_{i=1}^{n}(y_i-\hat y_i)^2}{\sum_{i=1}^{n}(y_i-\bar y)^2}`,
+    r: String.raw`r=\frac{\sum_{i=1}^{n}(y_i-\bar y)(\hat y_i-\bar{\hat y})}{\sqrt{\sum_{i=1}^{n}(y_i-\bar y)^2\,\sum_{i=1}^{n}(\hat y_i-\bar{\hat y})^2}}`,
+    nice1: String.raw`\mathrm{NICE}^{1}=\frac{\sum_{i=1}^{n}\lvert y_i-\hat y_i\rvert}{\sum_{i=1}^{n}\lvert y_i-p_i\rvert}`,
+    nice2: String.raw`\mathrm{NICE}^{2}=\frac{\big(\frac1n\sum_{i=1}^{n}(y_i-\hat y_i)^2\big)^{1/2}}{\big(\frac1n\sum_{i=1}^{n}(y_i-p_i)^2\big)^{1/2}}`,
+    nice3: String.raw`\mathrm{NICE}^{3}=\frac{\big(\frac1n\sum_{i=1}^{n}\lvert y_i-\hat y_i\rvert^3\big)^{1/3}}{\big(\frac1n\sum_{i=1}^{n}\lvert y_i-p_i\rvert^3\big)^{1/3}}`,
+    niceS: String.raw`\mathrm{NICE}^{\Sigma}=\frac{\mathrm{NICE}^1+\mathrm{NICE}^2+\mathrm{NICE}^3}{3}`,
+    picp: String.raw`\mathrm{PICP}=\frac1n\sum_{i=1}^{n}\mathbf 1\{l_i\le y_i\le u_i\}`,
+    ace: String.raw`\mathrm{ACE}=\mathrm{PICP}-(q_{\mathrm{hi}}-q_{\mathrm{lo}})`,
+    mil: String.raw`\mathrm{MIL}=\frac1n\sum_{i=1}^{n}(u_i-l_i)`,
+    nmil: String.raw`\mathrm{nMIL}=\frac{\mathrm{MIL}}{D}`,
+    wink: String.raw`\mathrm{Winkler}=\frac1n\sum_{i=1}^{n}\Big[(u_i-l_i)+\frac{l_i-y_i}{q_{\mathrm{lo}}}\,\mathbf 1\{y_i\lt l_i\}+\frac{y_i-u_i}{1-q_{\mathrm{hi}}}\,\mathbf 1\{y_i\gt u_i\}\Big]`,
+    crps: String.raw`\mathrm{CRPS}\approx\frac1n\sum_{i=1}^{n}\frac{2}{99}\sum_{k=1}^{99}\rho_{k/100}\big(y_i-c_{i,k}\big),\quad \rho_\tau(u)=u\,\big(\tau-\mathbf 1\{u\lt 0\}\big)`,
+    ncrps: String.raw`\mathrm{nCRPS}=\frac{\mathrm{CRPS}}{D}`,
+  };
   let picked = store.get('metrics', ['nrmse', 'nmae', 'r2', 'niceS', 'picp', 'ncrps']).filter(k => MDEF[k]);
   let worker = null, result = null, job = null, ran = null, t0 = 0; // ran: the settings actually run, frozen at the click
   let filledNote = ''; // note left in the learning check by the last gap filling
@@ -103,7 +125,8 @@
     '<li><b>NICE<sup>k</sup> scores</b> — <a href="https://www.cyrilvoyant.com/latest-publications-and-news/nice-forecast-evaluation/">NICE: errors relative to persistence</a></li>' +
     '<li><b>PCA of the inputs</b> — <a href="https://www.cyrilvoyant.com/prevision-pv-reduction-dimension/">Reducing the dimension</a> (<a href="https://cyrilvoyant.github.io/methods/pv-dimensionality-reduction-en.html">English</a>)</li>' +
     '<li><b>Course</b> — <a href="https://www.cyrilvoyant.com/teaching/solar-forecasting-course/">Solar forecasting course</a></li>';
-  $('metdefs').innerHTML = MET.map(m => `<dt>${m[1]}${m[2] && m[2] !== 'target' ? ` <small>(${m[2]})</small>` : ''}</dt><dd>${m[5]}</dd>`).join('');
+  $('metdefs').innerHTML = MET.map(m => `<dt>${m[1]}${m[2] && m[2] !== 'target' ? ` <small>(${m[2]})</small>` : ''}</dt><dd>${m[5]}${MEQ[m[0]] ? `<div class="meq">\\(\\displaystyle ${MEQ[m[0]]}\\)</div>` : ''}</dd>`).join('');
+  if (window.renderMathInElement) renderMathInElement($('metdefs'), {delimiters: [{left: '\\(', right: '\\)', display: false}], throwOnError: false});
   function drawMetsel() {
     $('metsel').innerHTML = ['det', 'prob'].map(k => `<div><span class="mk">${k === 'det' ? 'Deterministic' : 'Probabilistic'}</span>` +
       MET.filter(m => m[3] === k).map(m => `<label title="${m[5].replace(/"/g, '&quot;')}"><input type="checkbox" value="${m[0]}"${picked.includes(m[0]) ? ' checked' : ''}> ${m[1]}</label>`).join('') + '</div>').join('');
@@ -458,7 +481,7 @@
   $('weekly').addEventListener('change', syncPeriod); $('annual').addEventListener('change', syncPeriod);
   $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; syncPeriod(); syncGap(); });
 
-  const EXAMPLES = { ghi: ['example-ghi.js?v=1.5.2', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.5.2', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.5.2', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.5.2', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.5.2', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.5.2', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.5.2', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
+  const EXAMPLES = { ghi: ['example-ghi.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.5.3', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
   const markSun = () => { const sun = $('solar').checked && $('solNight').value === 'sun'; for (const id of ['solLat', 'solLon', 'solStart']) $(id).classList.toggle('need', sun && !$(id).value.trim()); };
   const syncSolar = () => { markSun(); $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
   $('dataViz').addEventListener('toggle', drawDataViz); $('solar').addEventListener('change', drawDataViz); document.querySelectorAll('input[name=prep]').forEach(r => r.addEventListener('change', drawDataViz)); $('T').addEventListener('input', drawDataViz); $('T').addEventListener('change', drawDataViz); $('gap').addEventListener('change', drawDataViz);
@@ -552,7 +575,7 @@
     job = nj; result = null; ran = API.snapshot(); $('results').classList.add('hidden'); $('kpis').innerHTML = ''; $('err').classList.remove('on'); // nothing from the previous run stays on screen
     $('go').disabled = true; $('stop').disabled = false; $('barfill').style.width = '0';
     $('status').textContent = 'Starting…'; t0 = performance.now();
-    try { worker = new Worker('worker.js?v=1.5.2'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
+    try { worker = new Worker('worker.js?v=1.5.3'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'progress') { $('barfill').style.width = (100 * m.f).toFixed(1) + '%'; $('status').textContent = `${Math.round(100 * m.f)} % · ${m.text}`; }
@@ -986,7 +1009,7 @@
   // ---------- jobs from outside (API.md): #job= link, .json file (opened or dropped). ?job=<url> and postMessage removed (Cyril, 13 Nov. 2026): automation goes through FrugalCast Local ----------
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
-  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.2) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
+  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.3) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
   const API = (() => {
     let via = null, asked = false;
     const enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };

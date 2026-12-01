@@ -265,3 +265,11 @@ body.dropping::after{content:"Drop the .json job here";position:fixed;inset:12px
 
 @media(max-width:620px){.runbar .jobs{flex-basis:100%;width:100%;margin-left:0}.runbar{flex-wrap:wrap}}
 .dataviz summary{cursor:pointer}.dataviz canvas{display:block;width:100%;margin-top:10px}.dataviz .hint{margin-bottom:0}
+/* wider layout (1.5.3): more room for the page, one-line navigation links and option labels */
+.wrap{max-width:1440px}
+.topbar nav{flex-wrap:nowrap;flex-shrink:0;column-gap:14px;font-size:.9rem}.topbar nav a,.topbar strong{white-space:nowrap}.topbar .motto{font-size:.88rem;min-width:0}
+@media(max-width:1000px){.topbar nav{flex-wrap:wrap;flex-shrink:1;row-gap:2px}}
+details.sec>div{max-width:1120px}
+.radio label{display:block}.radio input{margin:0 8px 0 0;vertical-align:-2px}
+.meq{margin:4px 0 6px;overflow-x:auto;overflow-y:hidden}
+#glossary h4{margin:14px 0 2px;font-size:1rem;color:var(--link)}#glossary dl.gloss{margin:0}
