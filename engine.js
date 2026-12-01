@@ -713,11 +713,11 @@
   M.complexar = {
     name: 'Complex-valued AR (level + volatility)', family: 'Classical', ref: [REF + '/complex-valued-forecasting/', 'Forecasting with complex numbers'],
     // Voyant et al., J. Renew. Sustain. Energy 14, 066502 (2022): z = kappa + j sigma_tau, sigma_tau = sd of the step changes over tau = 30 steps,
-    // complex AR with 6 coefficients, complex least squares with lambda = 3.74; interval y_hat +/- mu sigma_hat, mu calibrated on the learning data
+    // complex AR with 6 coefficients; FrugalCast decision 2026-12-01: unpenalized complex least squares (lambda = 0), unlike the reference ridge; interval y_hat +/- mu sigma_hat, mu calibrated on the learning data
     // (here: conformal quantiles of the residuals divided by sigma_hat). Without clear sky: kappa = series / its sd on the fit part.
     fit: (ctx, h, ts) => {
       if (selectedInputs(ctx, h)) return fitReducedComplex(ctx, h, ts);
-      const S = ctx.S, x = fitSeries(ctx, ts, h), s = sd1(x) || 1, tau = 30, p = 6, lam = 3.74, N = ctx.N;
+      const S = ctx.S, x = fitSeries(ctx, ts, h), s = sd1(x) || 1, tau = 30, p = 6, N = ctx.N;
       const sg = new Float64Array(N), d = new Float64Array(N); for (let i = 1; i < N; i++) d[i] = (S[i] - S[i - 1]) / s;
       let a1 = 0, a2 = 0, state;
       for (let i = 1; i < N; i++) {
@@ -727,22 +727,17 @@
         if (i === ctx.Ntr - 1) state = { a1, a2, deltas: d.slice(i - tau + 1, i + 1), sigmas: sg.slice(i - p + 1, i + 1) };
       }
       const zr = j => S[j] / s, zi = j => sg[j];
-      const Ar = new Float64Array(p * p), Ai = new Float64Array(p * p), br = new Float64Array(p), bi = new Float64Array(p);
+      const rows = [], targets = [];
       for (const t of ts) {
         if (t - p + 1 < 1) continue;
-        const yr = zr(t + h), yi = zi(t + h);
-        for (let i = 0; i < p; i++) {
-          const xr = zr(t - i), xi = zi(t - i); // conj(x_i) * ...
-          br[i] += xr * yr + xi * yi; bi[i] += xr * yi - xi * yr;
-          for (let j = 0; j < p; j++) { const ur = zr(t - j), ui = zi(t - j); Ar[i * p + j] += xr * ur + xi * ui; Ai[i * p + j] += xr * ui - xi * ur; }
-        }
+        rows.push({r: Array.from({length:p},(_,i)=>zr(t-i)), i: Array.from({length:p},(_,i)=>zi(t-i))});
+        targets.push({r:zr(t+h), i:zi(t+h)});
       }
-      for (let i = 0; i < p; i++) Ar[i * p + i] += lam;
-      const c = csolve(Ar, Ai, br, bi, p), floor = 0.05 * (mean(Array.from(sg.subarray(1, x.length))) || 1);
+      const c = complexLeastSquares(rows, targets, p), floor = 0.05 * (mean(Array.from(sg.subarray(1, x.length))) || 1);
       const zhat = t => { let r = 0, im = 0; for (let i = 0; i < p; i++) { const u = zr(t - i), v = zi(t - i); r += c.r[i] * u - c.i[i] * v; im += c.r[i] * v + c.i[i] * u; } return [r, im]; };
       const f = t => zhat(t)[0] * s;
       f.scale = t => Math.max(Math.abs(zhat(t)[1]), floor) * s;
-      return fitted(f, { ...state, c, floor, s, tau, p });
+      return fitted(f, { ...state, c, floor, s, tau, p, ridge:0, estimator:'unregularized-complex-least-squares' });
     },
   };
   // QA extension: MI/PACF complex lags, or PCA fitted on real level lags only.
@@ -771,34 +766,24 @@
       return {r:re,i:im};
     };
     const targetMean=row.P?mean(x)/s:0;
-    const p=row.k,Ar=new Float64Array(p*p),Ai=new Float64Array(p*p),br=new Float64Array(p),bi=new Float64Array(p);
-    for(const t of train){const z=features(t),yr=S[t+h]/s-targetMean,yi=sg[t+h];
-      for(let i=0;i<p;i++){const xr=z.r[i],xi=z.i[i];br[i]+=xr*yr+xi*yi;bi[i]+=xr*yi-xi*yr;
-        for(let j=0;j<p;j++){Ar[i*p+j]+=xr*z.r[j]+xi*z.i[j];Ai[i*p+j]+=xr*z.i[j]-xi*z.r[j];}}}
-    for(let i=0;i<p;i++)Ar[i*p+i]+=3.74;
-    const c=csolve(Ar,Ai,br,bi,p),floor=.05*(mean(Array.from(sg.subarray(1,x.length)))||1);
+    const p=row.k,rows=[],targets=[];
+    for(const t of train){rows.push(features(t));targets.push({r:S[t+h]/s-targetMean,i:sg[t+h]});}
+    const c=complexLeastSquares(rows,targets,p),floor=.05*(mean(Array.from(sg.subarray(1,x.length)))||1);
     const zhat=t=>{const z=features(t);let r=0,im=0;for(let i=0;i<p;i++){r+=c.r[i]*z.r[i]-c.i[i]*z.i[i];im+=c.r[i]*z.i[i]+c.i[i]*z.r[i];}return [r,im];};
     const f=t=>(zhat(t)[0]+targetMean)*s;f.scale=t=>Math.max(Math.abs(zhat(t)[1]),floor)*s;
-    return fitted(f,{...state,c,floor,s,tau,p,history,targetMean,complexRow:row});
+    return fitted(f,{...state,c,floor,s,tau,p,history,targetMean,complexRow:row,ridge:0,estimator:'unregularized-complex-least-squares'});
   }
-  function csolve(Ar0, Ai0, br0, bi0, n) { // complex Gaussian elimination with partial pivoting
-    const Ar = Float64Array.from(Ar0), Ai = Float64Array.from(Ai0), br = Float64Array.from(br0), bi = Float64Array.from(bi0);
-    for (let c = 0; c < n; c++) {
-      let p = c; for (let r = c + 1; r < n; r++) if (Math.hypot(Ar[r * n + c], Ai[r * n + c]) > Math.hypot(Ar[p * n + c], Ai[p * n + c])) p = r;
-      if (p !== c) { for (let k = 0; k < n; k++) { [Ar[c * n + k], Ar[p * n + k]] = [Ar[p * n + k], Ar[c * n + k]]; [Ai[c * n + k], Ai[p * n + k]] = [Ai[p * n + k], Ai[c * n + k]]; } [br[c], br[p]] = [br[p], br[c]]; [bi[c], bi[p]] = [bi[p], bi[c]]; }
-      const dr = Ar[c * n + c], di = Ai[c * n + c], dd = dr * dr + di * di;
-      for (let r = c + 1; r < n; r++) {
-        const nr = Ar[r * n + c], ni = Ai[r * n + c], fr = (nr * dr + ni * di) / dd, fi = (ni * dr - nr * di) / dd;
-        for (let k = c; k < n; k++) { const ur = Ar[c * n + k], ui = Ai[c * n + k]; Ar[r * n + k] -= fr * ur - fi * ui; Ai[r * n + k] -= fr * ui + fi * ur; }
-        br[r] -= fr * br[c] - fi * bi[c]; bi[r] -= fr * bi[c] + fi * br[c];
-      }
-    }
-    const xr = new Float64Array(n), xi = new Float64Array(n);
-    for (let i = n - 1; i >= 0; i--) {
-      let sr = br[i], si = bi[i]; for (let k = i + 1; k < n; k++) { sr -= Ar[i * n + k] * xr[k] - Ai[i * n + k] * xi[k]; si -= Ar[i * n + k] * xi[k] + Ai[i * n + k] * xr[k]; }
-      const dr = Ar[i * n + i], di = Ai[i * n + i], dd = dr * dr + di * di; xr[i] = (sr * dr + si * di) / dd; xi[i] = (si * dr - sr * di) / dd;
-    }
-    return { r: xr, i: xi };
+  // min ||Z c - target||^2, without a ridge penalty. Equivalent real design:
+  // [Re Z, -Im Z; Im Z, Re Z] [Re c; Im c] = [Re target; Im target].
+  // Reuse rank-aware QR/SVD least squares, including minimum-norm singular fits.
+  function complexLeastSquares(rows, targets, p) {
+    const n=rows.length,y=new Float64Array(2*n);
+    for(let i=0;i<n;i++){y[i]=targets[i].r;y[n+i]=targets[i].i;}
+    const beta=leastSquares(2*n,2*p,(i,j)=>{
+      const z=rows[i%n],imag=i>=n;
+      return j<p?(imag?z.i[j]:z.r[j]):(imag?z.r[j-p]:-z.i[j-p]);
+    },y);
+    return {r:beta.slice(0,p),i:beta.slice(p),rank:beta.rank};
   }
   E.MODELS = M;
 
