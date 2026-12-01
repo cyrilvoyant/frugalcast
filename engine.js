@@ -55,8 +55,8 @@
   // from E.run remain byte-for-byte unchanged when reduction is off.
   E.inputMetadata=function(id,r,cfg,h){
     const state=r.fittedState||{},chosen=r.chosen||{};
-    if(id==='par'&&state.W)return {kind:'optimized',criterion:'BIC',byPhase:state.W.map((w,phase)=>({phase,order:w.length,lags:Array.from({length:w.length},(_,i)=>i+1),zeroCoefficients:Array.from(w).every(v=>v===0)})),recursive:true};
-    if(id==='arma'&&state.phi)return {kind:state.selectionMethod||'optimized',criterion:state.selectedLags?'reduction':cfg.opt.inputs?'CV':'fixed',order:state.phi.length,lags:state.selectedLags||Array.from({length:state.phi.length},(_,i)=>i+1),recursive:true,innovationLag:1,hrOrder:state.hrOrder};
+    if(id==='par'&&state.W)return {kind:'optimized',criterion:'BIC',byPhase:state.W.map((w,phase)=>({phase,order:state.orders?.[phase]??w.length,lags:Array.from({length:state.orders?.[phase]??w.length},(_,i)=>i+1),zeroCoefficients:Array.from(w).every(v=>v===0)})),recursive:state.strategy!=='direct-par',strategy:state.strategy||'recursive-par'};
+    if(id==='arma'&&state.phi)return {kind:state.selectionMethod||'optimized',criterion:state.selectedLags?'reduction':cfg.opt.inputs?'CV':'fixed',order:state.phi.length,lags:state.selectedLags||Array.from({length:state.phi.length},(_,i)=>i+1),recursive:state.strategy!=='direct-hr',strategy:state.strategy||'recursive-moments',innovationLag:state.strategy==='direct-hr'?0:1,hrOrder:state.hrOrder};
     const row=state.row||state.complexRow;
     if(row){const lags=row.lags?Array.from(row.lags).sort((a,b)=>a-b):Array.from({length:row.mu.length},(_,i)=>i+1);
       return {kind:chosen.inputSelection||'none',criterion:chosen.inputSelection?'reduction':cfg.opt.inputs?'CV':'fixed',lags,keep:chosen.inputKeep,pcaComponents:row.P?row.k:undefined,explainedVariance:row.explainedVariance,pcaDefinition:row.pcaDefinition};}
@@ -614,15 +614,17 @@
     },
   };
   M.par = {
-    name: 'Periodic AR, order by BIC (PAR-BIC)', family: 'Classical', needsCycle: true,
+    name: 'Periodic AR, direct, order by BIC (PAR-BIC)', family: 'Classical', needsCycle: true,
     ref: ['https://doi.org/10.1016/j.solener.2018.08.076', 'Voyant, De Gooijer and Notton (2018), Solar Energy 174'],
     // Voyant, De Gooijer, Notton (2018), Sol. Energy 174, 121-129 (PAR-BIC of Table 3):
     //  Eq. (4)  y(t) = sum_{k=1..p(h)} phi_k(h) y(t-k) + eps(t), h = phase of t, no constant;
     //  Eq. (6)  the same on y - TMY(d, h), TMY = mean over the years for each day of the year d and phase h (when "annual" is ticked);
     //  Eq. (5)  phi(h) by least squares on the observations of phase h;
     //  Eq. (11) p(h) minimizes BIC = log sigma2_h(p) + p log(n)/n, sigma2_h = LS residual variance, n = observations of phase h;
-    //  Eq. (8)  l-step forecast by recursion, each step with the coefficients of its own phase (Eq. 4), then + TMY of the target.
-    //  Tool bounds, not in the paper: p(h) from 1 to min(2 T, 48); the paper's backward bootstrap intervals are replaced by the common CV residuals.
+    //  FrugalCast DIRECT extension: fit w(t+h) on observed lags at t, per TARGET phase and horizon; no Eq. (8) recursion.
+    //  The article uses recursive forecasts; this direct strategy is an explicit author-approved tool adaptation.
+    //  Tool bounds, not in the paper: p(h) <= min(2 T, 48, max(1, floor(n/4))), n = usable observations of this phase in the fit.
+    //  Conservative sample-size cap inspired by Box-Jenkins-Reinsel order-identification guidance; this exact PAR cap is a tool choice; the paper's backward bootstrap intervals are replaced by the common CV residuals.
     needs: (job, cfg) => cfg.annual && job.train.length < 5 * 365 * cfg.T
       ? `the average-year version (Eq. 6, "annual" ticked) needs five years of learning data (one year in every cross-validation fit), i.e. at least ${(5 * 365 * cfg.T).toLocaleString('en')} learning values; untick "annual" for the PAR of Eq. (4)` : '',
     fit: (ctx, h, ts) => {
@@ -638,13 +640,14 @@
       const W = [], order = [];
       for (let k = 0; k < T; k++) {
         const X = [], y = [];
-        for (let j = pmax + ((k - pmax) % T + T) % T; j <= end; j += T) {
+        const first = pmax + h - 1;
+        for (let j = first + ((k - first) % T + T) % T; j <= end; j += T) {
           y.push(w[j]);
-          X.push(Array.from({ length: pmax }, (_, i) => w[j - 1 - i]));
+          X.push(Array.from({ length: pmax }, (_, i) => w[j - h - i]));
         }
         const n = y.length;
         let best = null;
-        for (let q = 1; q <= Math.min(pmax, n - 1); q++) {
+        for (let q = 1; q <= Math.min(pmax, Math.max(1, Math.floor(n / 4))); q++) {
           const phi = lstsq(X, y, q);
           if (!phi.rank) continue;
           let rss = 0;
@@ -658,33 +661,27 @@
         }
         W.push(best ? best.phi : new Float64Array(1)); order.push(best ? best.phi.length : 0); // all-zero phase (night): no LS solution, phi = 0
       }
-      // Default follows the target phase in Eqs. (4)–(5). The origin reading of Eqs. (7)–(8)
-      // is available for comparison until the author confirms the intended notation.
-      const buf = new Float64Array(pmax + h), offset = ctx.cfg.parIndex === 'origin' ? 1 : 0;
       const f = t => {
-        for (let i = 0; i < pmax; i++) buf[i] = t - pmax + 1 + i >= 0 ? w[t - pmax + 1 + i] : 0; // buf[pmax-1] = w(t)
-        for (let l = 1; l <= h; l++) { const c = W[(t + l - offset) % T]; let s = 0; for (let i = 0; i < c.length; i++) s += c[i] * buf[pmax - 2 + l - i]; buf[pmax - 1 + l] = s; }
-        return buf[pmax - 1 + h] + tmy(t + h);
+        const c = W[(t+h)%T];let value=0;
+        for(let i=0;i<c.length;i++)value+=c[i]*w[t-i];
+        return value+tmy(t+h);
       };
-      f.orders = order; return fitted(f, { W, offset, annualProfile });
+      f.orders=order;return fitted(f,{W,annualProfile,orders:order,strategy:'direct-par',horizon:h});
     },
   };
 
   M.arma = {
-    name: 'ARMA(p, 1), Hannan-Rissanen', family: 'Classical', usesInputs: true, ref: [REF + '/teaching/solar-forecasting-course/', 'Solar forecasting course: ARMA models'],
+    name: 'ARMA(p, 1), Hannan–Rissanen, direct', family: 'Classical', usesInputs: true, ref: [REF + '/teaching/solar-forecasting-course/', 'Solar forecasting course: ARMA models'],
     // An ARMA model assumes a stationary series. With a period T, the seasonal component is first removed by the mean of each phase
     // (classical decomposition, Brockwell and Davis, Introduction to Time Series and Forecasting, 3rd ed. 2016, Section 1.5.2, without trend);
     // without a period, the mean. The ARMA(p, 1) is fitted on what is left, and the seasonal component of the target is added back.
-    // Default estimator, Hannan-Rissanen (Brockwell and Davis, Section 5.1.4): (1) long AR(m) by Yule-Walker, residuals z;
-    //  (2) least squares of w(t) on w(t-1..t-p) and z(t-1). Forecast: e(t) = w(t) - sum phi_j w(t-j) - theta e(t-1);
-    //  one step = sum phi_j w + theta e(t), next steps recursive. Tool choices: m = max(20, p + 1); p = number of input lags (fixed or by CV).
-    // Option cfg.armaMethod = 'moments': Box-Jenkins initial estimates by the method of moments (Box, Jenkins, Reinsel and Ljung 2016, Section 6.3.4):
-    //  extended Yule-Walker rho(k) = sum_j phi_j rho(k - j), k = 2..p+1; MA from the autocovariances of the filtered series,
-    //  r1 = -theta/(1+theta^2), invertible root. Outside the feasible range (|r1| > 0.5),
-    //  theta = -sign(r1) is the tool's boundary convention, not a real root. Large p can diverge.
+    // Direct HR-inspired extension: stage 1 unchanged (long Yule-Walker AR and residuals z).
+    // Stage 2 fits w(t+h) on observed lags w(t+1-j) and z(t), separately for each h.
+    // No predicted value is reinjected, no fitted-innovation recursion, no theta inversion.
+    // This is a FrugalCast direct-horizon extension, not the recursive ARMA predictor in the reference.
+    // Legacy cfg.armaMethod='moments' migrates to direct HR; E.run reports the retirement.
     fit: (ctx, h, ts, p) => {
       const requested=selectedInputs(ctx,h),selection=requested&&['mi','pacf'].includes(requested.method)?requested:null;
-      if(selection&&ctx.cfg.armaMethod==='moments')throw new Error('ARMA input reduction is defined for Hannan–Rissanen only; choose HR or None.');
       const kept=selection?selection.lags:null;
       const S = ctx.S, N = ctx.N, end = ts[ts.length - 1] + h, P = kept?Math.max(...kept):p.LB, per = ctx.T >= 2 ? ctx.T : 1;
       const sea = new Float64Array(per), cnt = new Float64Array(per); // classical decomposition (Brockwell and Davis, Section 1.5.2): mean of each phase
@@ -692,44 +689,24 @@
       for (let k = 0; k < per; k++) sea[k] = cnt[k] ? sea[k] / cnt[k] : 0;
       const w = new Float64Array(N); for (let j = 0; j < N; j++) w[j] = S[j] - sea[j % per];
       const x = Array.from(w.subarray(0, end + 1)), mu = 0;
-      if (ctx.cfg.armaMethod !== 'moments') { // default. Hannan-Rissanen (Brockwell and Davis, Section 5.1.4): long AR(m) by Yule-Walker, then OLS on lags and innovations
+      { // Direct HR for every job, including migrated moments jobs.
         const m = Math.max(20, P + 1), Rm = new Float64Array(m + 1); for (let k = 0; k <= m; k++) Rm[k] = k ? acf(x, k) : 1;
         const Am = new Float64Array(m * m), bm = new Float64Array(m); for (let i = 0; i < m; i++) { bm[i] = Rm[i + 1]; for (let j = 0; j < m; j++) Am[i * m + j] = Rm[Math.abs(i - j)]; }
         const al = solveSym(Am, m, bm, m) || new Float64Array(m), z = new Float64Array(N);
         for (let j = m; j < N; j++) { let s = w[j]; for (let i = 0; i < m; i++) s -= al[i] * w[j - 1 - i]; z[j] = s; }
-        const rows = [], ys = []; for (let j = m + 1; j <= end; j++) { const r = []; if(kept){for(const lag of kept)r.push(w[j-lag]);}else for (let i = 0; i < P; i++) r.push(w[j - 1 - i]); r.push(z[j - 1]); rows.push(r); ys.push(w[j]); }
-        // a non-invertible MA(1) (|theta| > 1) has the same autocovariances as the invertible one with 1/theta (Brockwell and Davis, Section 3.1):
-        // the innovations recursion needs the invertible form, so theta is replaced by 1/theta
-        const count=kept?kept.length:P,c = lstsq(rows, ys, count + 1),phi=kept?new Float64Array(P):c.slice(0,P);
-        if(kept)kept.forEach((lag,i)=>{phi[lag-1]=c[i];});
-        const th = Math.abs(c[count]) > 1 ? 1 / c[count] : c[count], a = new Float64Array(N);
-        for (let j = P; j < N; j++) { let s = w[j]; for (let i = 0; i < P; i++) s -= phi[i] * w[j - 1 - i]; a[j] = s - th * a[j - 1]; }
-        const buf = new Float64Array(P + h);
-        const f = t => {
-          for (let i = 0; i < P; i++) buf[i] = t - P + 1 + i >= 0 ? w[t - P + 1 + i] : 0;
-          for (let k = 1; k <= h; k++) { let s = k === 1 ? th * a[t] : 0; for (let i = 0; i < P; i++) s += phi[i] * buf[P - 2 + k - i]; buf[P - 1 + k] = s; }
-          return buf[P - 1 + h] + sea[(t + h) % per];
-        };
-        f.theta = th; return fitted(f, { phi, sea, innovation: a[end], signTheta: th, ...(selection?{selectedLags:kept.slice(),selectionMethod:selection.method,selectionKeep:selection.keep,hrOrder:m}: {}) });
+        const rows = [], ys = [];
+        for (let t = m; t + h <= end; t++) {
+          const row = kept ? kept.map(lag => w[t + 1 - lag]) : Array.from({length:P},(_,i)=>w[t-i]);
+          row.push(z[t]); rows.push(row); ys.push(w[t+h]);
+        }
+        const count=kept?kept.length:P,c=lstsq(rows,ys,count+1),phi=new Float64Array(P);
+        if(kept)kept.forEach((lag,i)=>{phi[lag-1]=c[i];});else for(let i=0;i<P;i++)phi[i]=c[i];
+        const th=c[count]; // direct regression coefficient: not an invertible-MA parameter
+        const f=t=>{let value=th*z[t];for(let i=0;i<P;i++)value+=phi[i]*w[t-i];return value+sea[(t+h)%per];};
+        f.theta=th;
+        return fitted(f,{phi,sea,innovation:z[end],signTheta:th,strategy:'direct-hr',horizon:h,longAR:al,hrOrder:m,
+          ...(selection?{selectedLags:kept.slice(),selectionMethod:selection.method,selectionKeep:selection.keep}:{})});
       }
-      const R = new Float64Array(2 * P + 3); for (let k = 0; k < R.length; k++) R[k] = k === 0 ? 1 : acf(x, k);
-      const rho = k => R[Math.abs(k)];
-      const A = new Float64Array(P * P), b = new Float64Array(P);
-      for (let i = 0; i < P; i++) { b[i] = rho(i + 2); for (let j = 0; j < P; j++) A[i * P + j] = rho(i + 1 - j); }
-      const phi = luSolve(A, P, b, P) || new Float64Array(P);
-      const ph = [-1].concat(Array.from(phi));
-      const cj = j => { let s = 0; for (let i = 0; i <= P; i++) for (let k = 0; k <= P; k++) s += ph[i] * ph[k] * rho(j + i - k); return s; };
-      const r1 = cj(1) / cj(0);
-      const theta = Math.abs(r1) < 1e-12 ? 0 : Math.abs(r1) >= 0.5 ? -Math.sign(r1) : (-1 + Math.sqrt(1 - 4 * r1 * r1)) / (2 * r1);
-      const a = new Float64Array(N);
-      for (let j = P; j < N; j++) { let s = w[j]; for (let i = 0; i < P; i++) s -= phi[i] * w[j - 1 - i]; a[j] = s + theta * a[j - 1]; }
-      const buf = new Float64Array(P + h);
-      const f = t => {
-        for (let i = 0; i < P; i++) buf[i] = t - P + 1 + i >= 0 ? w[t - P + 1 + i] : 0; // buf[P-1] = w(t)
-        for (let k = 1; k <= h; k++) { let s = k === 1 ? -theta * a[t] : 0; for (let i = 0; i < P; i++) s += phi[i] * buf[P - 2 + k - i]; buf[P - 1 + k] = s; }
-        return buf[P - 1 + h] + mu + sea[(t + h) % per];
-      };
-      f.theta = theta; return fitted(f, { phi, sea, innovation: a[end], signTheta: -theta });
     },
   };
 
@@ -1447,6 +1424,17 @@
 
   /* ---------- public entry: run the chosen models on every horizon ----------
      job: {train, test, cfg, models:[ids]} ; hooks: {progress(frac, text), stop()} */
+  // the two series as the models see them (same trimming and preparation as E.run), for the Data distributions panel
+  E.preparedView = function (train, test, cfg) {
+    const gapTrim = cfg.gap && cfg.T >= 2 ? train.length % cfg.T : 0, tr = gapTrim ? train.slice(0, train.length - gapTrim) : train;
+    const c = preparedContext(Float64Array.from(tr.concat(test)), tr.length, cfg);
+    return { train: Array.from(c.S.subarray(0, tr.length)), test: Array.from(c.S.subarray(tr.length)), rawTrain: tr, rawTest: test };
+  };
+  E.modelWarnings = function(job) {
+    const T=Number(job.cfg?.T), cycles=T>=2?Math.floor((job.train?.length||0)/T):0;
+    if(!(T>=2)||!job.models?.includes('par')||cycles>=30)return [];
+    return [{model:'par',code:'par-short-history',cycles,message:`PAR: the learning period covers only ${cycles} cycles, so each phase is fitted on about ${cycles} values; with so few values the per-phase coefficients can be unstable and forecasts can be far outside the observed range. Check the PAR forecasts before using them.`}];
+  };
   E.run = function (job, hooks) {
     hooks = hooks || {};
     const cfg = job.cfg;
@@ -1461,6 +1449,8 @@
     cfg.lbOpts = cfg.lbOpts || E.inputOptions(cfg.T);
     const clip = (cfg.clip !== false && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
     const out = { horizons: [], skipped: [], nonneg: origNonneg, prep: { mean: m0, sd: s0, profile: ctx.prof ? Array.from(ctx.prof) : undefined } };
+    if(cfg.armaMethod==='moments'&&job.models.includes('arma'))out.migrationNotes=['moments retired in 1.5.1, HR direct used'];
+    const warnings=E.modelWarnings(job);if(warnings.length)out.modelWarnings=warnings;
     if (inputSelections.has(cfg)) out.inputSelection = Array.from(inputSelections.get(cfg), ([h, value]) => ({ h, ...value }));
     if (gapTrim) out.gapTrim = gapTrim;
     if (cfg.gap && cfg.weekly && cfg.gapSameDay !== true) throw new Error('The series to forecast does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');

@@ -26,6 +26,15 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.5.1
+
+- Every model forecasts **directly**: a separate fit for each horizon h predicts y(t+h) from values known at t; no forecast is fed back as an input. ARMA(p, 1) (Hannan–Rissanen) and PAR are now fitted per horizon; the papers forecast PAR recursively (Eq. 8), and this direct strategy is a stated FrugalCast choice. The legacy ARMA moments estimator is retired (old jobs run with HR direct and a note).
+- PAR: candidate order capped by the usable per-phase sample count, p ≤ min(2T, 48, max(1, floor(n/4))); a warning appears when the learning series covers fewer than 30 cycles.
+- New protocol section **Models: equations and estimation**: for each of the 30 models, the forecast equation at horizon h, the coefficients, how they are estimated, and the stated adaptations. Each model card links to its equations.
+- New **Data distributions** panel under Before modelling (collapsed by default): kernel densities of the learning values and of the values to forecast as the models see them, with mean, standard deviation, skewness and kurtosis, before any model is run.
+- Protocol equations typeset with KaTeX 0.16.11 (MIT licence, `katex/LICENSE`), served from this site: no third-party request.
+- Sun-position fields checked before the run; settings saved with incomplete fields; protocol reordered and linked from the main page (model equations, metric formulas, tests).
+
 ## What is new in 1.5.0
 
 - One **Inputs** block: the window size (a fraction of the period, or Auto by temporal cross-validation) and one input reduction, None, mutual information (MI), partial autocorrelation (PACF) or principal components (PCA). A gauge sets the share kept, from 1 %: max(1, round(p × M / 100)) lags or components.
@@ -81,6 +90,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

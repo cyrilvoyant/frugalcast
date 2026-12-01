@@ -239,7 +239,7 @@ body.dropping::after{content:"Drop the .json job here";position:fixed;inset:12px
 
 .gapbox{margin:.2rem 0 .4rem 1.6rem}.gapbox .chk{margin-top:4px}.gapbox small{color:var(--muted)}
 #Tquick.gapoff{opacity:.45;pointer-events:none}#T:disabled{opacity:.6;cursor:not-allowed}
-#solStartTest.need{border-color:#b3261e;box-shadow:0 0 0 2px #b3261e33}
+#solStartTest.need,#solLat.need,#solLon.need,#solStart.need{border-color:#b3261e;box-shadow:0 0 0 2px #b3261e33}
 #Tquick button:disabled{opacity:.35;cursor:not-allowed}
 .qa-preview{padding:12px 16px;border:1px solid #d9ba6b;border-left:4px solid #a27312;border-radius:8px;background:#fff9ec;color:#5b4618;font-size:.9rem}
 .input-selection{margin:14px 0 10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
@@ -264,3 +264,4 @@ body.dropping::after{content:"Drop the .json job here";position:fixed;inset:12px
 @media(max-width:620px){.jobs{max-width:100%;min-width:0;flex-wrap:wrap}.jobs .chk{white-space:normal}.jobhelp{white-space:normal;overflow-wrap:anywhere}}
 
 @media(max-width:620px){.runbar .jobs{flex-basis:100%;width:100%;margin-left:0}.runbar{flex-wrap:wrap}}
+.dataviz summary{cursor:pointer}.dataviz canvas{display:block;width:100%;margin-top:10px}.dataviz .hint{margin-bottom:0}

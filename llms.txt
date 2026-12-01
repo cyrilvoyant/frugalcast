@@ -49,7 +49,7 @@ Settings-only link (no data; the user pastes the series or clicks "Try it with t
 ## Models (ids)
 
 - Persistence family: persistence, cyclic (one period back), climatology (CLIM), cycleclim (mean profile), cliper, es (exponential smoothing, Voyant et al. 2022), artu (second-order AR with tabulated K, alpha), blendcorr and blendls (BLEND of persistence and cyclic persistence), gap (smart persistence with the mean profile in place of the clear sky).
-- Classical: ar (least squares), arma (ARMA(p, 1), seasonal component removed, Hannan-Rissanen), par (periodic AR), holtwinters, theta, complexar (complex-valued AR, level + volatility).
+- Classical: ar (least squares), arma (direct-horizon HR-inspired FrugalCast extension, seasonal component removed, observed lags plus current long-AR residual; no recursive forecast; differs also at h=1), par (periodic AR; order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound)), holtwinters, theta, complexar (complex-valued AR, level + volatility).
 - Extreme learning machines: elm (ridge, lambda = 1e-6 or by generalised cross-validation, Golub, Heath and Wahba 1979), elmols, elmrr (robust risk), elmtik (anisotropic Tikhonov), elmen (elastic net), elmmae, elml3, elmlp, elmhuber, elmm (Welsch), elmlogmse, elmboxcox, elmglm (Gamma, log link), elmcorr (correlated errors).
 - Models that cannot run on a series (no period, negative values) are set aside with the reason.
 
@@ -108,3 +108,7 @@ In the long test examples, coverage is often close to the target, but it can dri
 ## Input reduction (version 1.5.0)
 
 The Inputs block offers fixed windows or Auto and mutually exclusive None, mutual information (MI), direct-horizon partial correlation (PACF), or principal component analysis (PCA). Counts are rounded to the nearest integer, minimum1. Filters rank prepared learning data only; PCA percentage sets component count, not variance share. Complex AR PCA is fitted on real level lags only, with the same projection for volatility; this is an explicit FrugalCast extension. No general performance gain is claimed: reduction can degrade forecasts. Complete retained inputs, parameter definitions and approximate diagnostic tests are exported. Forecast CSV has # metadata lines; skip comments when reading it. Definitions and references: https://frugalcast.cyrilvoyant.com/protocol and https://frugalcast.cyrilvoyant.com/#inputSelectionInfo .
+
+Model equations and estimation, including grids and stated adaptations: /protocol#model-equations. The legacy armaMethod=moments estimator is retired in1.5.1; old jobs use HR direct with a migration note.
+
+Every model forecasts directly: a separate fit for each horizon h predicts y(t+h) from values known at t; no forecast is fed back as an input. Holt–Winters uses the closed-form L+hB+season forecast. PAR is a direct strategy per phase and horizon, an explicit FrugalCast departure from recursive Eq.8 of the paper. Direct forecasting does not guarantee bounded predictions or superiority to persistence.

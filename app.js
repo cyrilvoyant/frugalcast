@@ -21,8 +21,8 @@
     es: 'Exponentially weighted past values, pulled toward the mean by the autocorrelation.',
     artu: 'Second-order AR whose two coefficients come from tables of ρ(h) and ρ(2h).',
     ar: 'Linear model on the last values (and clock inputs), fitted by least squares.',
-    arma: 'ARMA(p, 1) on the series minus its seasonal component (mean of each phase): Hannan-Rissanen estimation, a long Yule-Walker AR for the innovations, then least squares (Brockwell and Davis, 2016). MI/PACF can retain non-consecutive lags.',
-    par: 'One AR model per phase, fitted by least squares, order of each phase chosen by BIC, forecast by recursion (Voyant, De Gooijer and Notton, 2018). With "annual" ticked: on the gap to the average year (Eq. 6).',
+    arma: 'Direct prediction at each horizon: long Yule–Walker AR residuals and observed lags feed one least-squares regression; this is a FrugalCast extension of Hannan–Rissanen, with no forecast reinjection.',
+    par: 'One AR model per phase, fitted by least squares, direct strategy: one model per phase and horizon (FrugalCast choice; the paper forecasts recursively, Eq. 8). With "annual" ticked: on the gap to the average year (Eq. 6).',
     holtwinters: 'Level, trend and seasonal profile updated at each step.',
     theta: 'Theta line: the series pulled toward its trailing trend, plus the seasonal profile.',
     complexar: 'Level and volatility as one complex number; its interval opens when the series gets unstable. The complex AR works on the prepared series; removing the mean profile is the additive analogue of the clear-sky index used in the paper, so the volatility then reflects real variability rather than the daily cycle.',
@@ -84,7 +84,7 @@
   function about(s) {
     const m = E.MODELS[s.value], c = s.closest('.mcard'), need = [m.needsCycle && 'needs a period', m.needsNonneg && 'needs values ≥ 0'].filter(Boolean);
     c.querySelector('.fam').textContent = m.family;
-    c.querySelector('.about').innerHTML = `${ABOUT[s.value] || ''} ${modelInputs(s.value)}${need.length ? ` <i>(${need.join(', ')})</i>` : ''} <a href="${m.ref[0]}" target="_blank" rel="noopener">${m.ref[1]} →</a>`;
+    c.querySelector('.about').innerHTML = `${ABOUT[s.value] || ''} ${modelInputs(s.value)} <a href="/protocol#model-${s.value}">equations</a>${need.length ? ` <i>(${need.join(', ')})</i>` : ''} <a href="${m.ref[0]}" target="_blank" rel="noopener">${m.ref[1]} →</a>`;
   }
   sels.forEach(s => { about(s); s.addEventListener('change', () => { about(s); store.set('models', sels.map(x => x.value)); }); });
   function lockCycle(none) { // no period: the models that need one cannot be chosen; the previous choice comes back with the period
@@ -97,8 +97,8 @@
     });
     store.set('models', sels.map(x => x.value));
   }
-  function modelInputs(id){return id==='complexar'?'Inputs: six consecutive complex lags as in the paper; with MI/PACF/PCA, the reduced lags or components (FrugalCast extension).':id==='arma'?'Inputs: p = number of input lags (fixed Size or Auto by CV), or the lags kept by MI/PACF; long AR m = max(20, largest lag + 1); PCA does not apply.':id==='par'?'Inputs: contiguous lags, order selected per phase by BIC.':selectionEligible(id)?'Inputs: Size (fixed or Auto by CV), or lags kept by MI/PACF, or PCA components.':'';}
-  $('refs').innerHTML = ids.map(i => `<li><b>${E.MODELS[i].name}</b> — ${ABOUT[i] || ''} ${modelInputs(i)} <a href="${E.MODELS[i].ref[0]}">${E.MODELS[i].ref[1]}</a></li>`).join('') +
+  function modelInputs(id){return id==='complexar'?'Inputs: six consecutive complex lags as in the paper; with MI/PACF/PCA, the reduced lags or components (FrugalCast extension).':id==='arma'?'Inputs: fixed Size or Auto by CV, or MI/PACF lags; long AR m = max(20, largest lag + 1); direct regression includes its current residual z(t); PCA does not apply.':id==='par'?'Inputs: contiguous lags; order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound).':selectionEligible(id)?'Inputs: Size (fixed or Auto by CV), or lags kept by MI/PACF, or PCA components.':'';}
+  $('refs').innerHTML = ids.map(i => `<li><b>${E.MODELS[i].name}</b> — ${ABOUT[i] || ''} ${modelInputs(i)} <a href="/protocol#model-${i}">equations</a> · <a href="${E.MODELS[i].ref[0]}">${E.MODELS[i].ref[1]}</a></li>`).join('') +
     '<li><b>Prediction intervals</b> — <a href="https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/">Probabilistic forecasting</a></li>' +
     '<li><b>NICE<sup>k</sup> scores</b> — <a href="https://www.cyrilvoyant.com/latest-publications-and-news/nice-forecast-evaluation/">NICE: errors relative to persistence</a></li>' +
     '<li><b>PCA of the inputs</b> — <a href="https://www.cyrilvoyant.com/prevision-pv-reduction-dimension/">Reducing the dimension</a> (<a href="https://cyrilvoyant.github.io/methods/pv-dimensionality-reduction-en.html">English</a>)</li>' +
@@ -278,7 +278,27 @@
     if (kind === 'day' || kind === 'month') return `ℹ Not right after, same ${what}: sine/cosine of the ${what} kept.`;
     return $('sameDay').checked ? 'ℹ Not right after, same day and hour: all sine/cosine inputs kept (hour, day of the week, day of the year).' : '⚠ Not right after, same hour: sine/cosine of the hour kept; day of the year not used.';
   }
+  // Data distributions panel (collapsed by default): drawn from the pasted series, before any model is run
+  let dvTimer = 0;
+  function drawDataViz() {
+    clearTimeout(dvTimer);
+    dvTimer = setTimeout(() => {
+      const box = $('dataViz'); if (!box || !box.open) return;
+      $('dv-cap').textContent = CAP.data;
+      const cv = $('dv-data');
+      try {
+        const L = analyse('learn'), F = analyse('fore');
+        if (!L || !F || !L.v.length || !F.v.length) throw new Error('paste both series first');
+        const P = readT(); if (P.error) throw new Error(P.error);
+        const V = E.preparedView(Array.from(L.v), Array.from(F.v), { prep: radio('prep'), T: P.T, gap: $('gap').checked });
+        // solar series: the night zeros of the RAW series are left out, also after centring or profile removal
+        const solar = $('solar').checked, day = (p, r) => solar ? p.filter((_, j) => r[j] > 0) : p;
+        PLOT.data(cv, day(V.train, V.rawTrain), day(V.test, V.rawTest), false, solar, radio('prep'));
+      } catch (e) { const [g] = setup(cv, 60); g.fillStyle = MUTED; g.textAlign = 'left'; g.fillText(`Distribution not drawn: ${e && e.message ? e.message : 'unexpected values'}.`, 20, 30); }
+    }, 250);
+  }
   function qc(id) {
+    drawDataViz();
     const box = $('qc-' + id), A = analyse(id);
     box.textContent = '';
     if (!A) { box.hidden = true; return; }
@@ -438,9 +458,11 @@
   $('weekly').addEventListener('change', syncPeriod); $('annual').addEventListener('change', syncPeriod);
   $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; syncPeriod(); syncGap(); });
 
-  const EXAMPLES = { ghi: ['example-ghi.js?v=1.5.0', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.5.0', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.5.0', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.5.0', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.5.0', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.5.0', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.5.0', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
-  const syncSolar = () => { $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
-  $('solar').addEventListener('change', syncGap); $('solNight').addEventListener('change', syncGap); ['solStart', 'solStartTest'].forEach(id => $(id).addEventListener('input', syncGap)); $('gap').addEventListener('change', syncGap);
+  const EXAMPLES = { ghi: ['example-ghi.js?v=1.5.1', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.5.1', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.5.1', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.5.1', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.5.1', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.5.1', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.5.1', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
+  const markSun = () => { const sun = $('solar').checked && $('solNight').value === 'sun'; for (const id of ['solLat', 'solLon', 'solStart']) $(id).classList.toggle('need', sun && !$(id).value.trim()); };
+  const syncSolar = () => { markSun(); $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
+  $('dataViz').addEventListener('toggle', drawDataViz); $('solar').addEventListener('change', drawDataViz); document.querySelectorAll('input[name=prep]').forEach(r => r.addEventListener('change', drawDataViz)); $('T').addEventListener('input', drawDataViz); $('T').addEventListener('change', drawDataViz); $('gap').addEventListener('change', drawDataViz);
+  $('solar').addEventListener('change', syncGap); $('solNight').addEventListener('change', syncGap); ['solStart', 'solStartTest'].forEach(id => $(id).addEventListener('input', syncGap)); ['solLat', 'solLon', 'solStart'].forEach(id => $(id).addEventListener('input', markSun)); $('gap').addEventListener('change', syncGap);
   ['sameHour', 'sameDay'].forEach(id => $(id).addEventListener('change', syncGap));
   function setSolar(o) {
     $('solar').checked = !!o;
@@ -463,20 +485,20 @@
     const s = document.createElement('script'); s.src = file; s.onload = load; document.head.append(s);
   }
   $('example').addEventListener('click', () => loadExample());
-  $('tryEx').addEventListener('click', () => loadExample(() => { $('go').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('go').focus(); }));
 
   const radio = n => (document.querySelector(`input[name="${n}"]:checked`) || {}).value;
   function fail(msg, title) { const e = $('err'); e.innerHTML = `<b>${title || 'Something needs fixing'}</b>`; e.append(document.createTextNode(msg)); e.classList.add('on'); e.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  function solarSave() { const c = solarCfg(); if (!c || !c.error) return c; const o = { scoreOn: $('solScore').value, cvOn: $('solCv').value, night: $('solNight').value, lat: $('solLat').value.trim(), lon: $('solLon').value.trim(), start: $('solStart').value.trim(), stamp: $('solStamp').value }; if ($('gap').checked) o.startTest = $('solStartTest').value.trim(); return o; }
   function solarCfg() {
     if (!$('solar').checked) return null;
     const o = { scoreOn: $('solScore').value, cvOn: $('solCv').value, night: $('solNight').value };
     if (o.night !== 'sun') return o;
     const lat = $('solLat').value.trim(), lon = $('solLon').value.trim(), start = $('solStart').value.trim();
-    if (lat === '' || !(Math.abs(+lat) <= 90)) return { error: 'Sun position: give the latitude of the site, in degrees between -90 and 90 (north positive), or choose "observed zeros".' };
-    if (lon === '' || !(Math.abs(+lon) <= 180)) return { error: 'Sun position: give the longitude of the site, in degrees between -180 and 180 (east positive).' };
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(start) || !isFinite(Date.parse(start))) return { error: 'Sun position: give the time of the first learning value with its time zone, for instance 2021-02-25T14:35Z (UTC) or 2021-02-26T00:05+09:30.' };
+    if (lat === '' || !(Math.abs(+lat) <= 90)) return { error: 'Sun position: give the latitude of the site, in degrees between -90 and 90 (north positive), or choose "observed zeros".', field: 'solLat' };
+    if (lon === '' || !(Math.abs(+lon) <= 180)) return { error: 'Sun position: give the longitude of the site, in degrees between -180 and 180 (east positive).', field: 'solLon' };
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(start) || !isFinite(Date.parse(start))) return { error: 'Sun position: give the time of the first learning value with its time zone, for instance 2021-02-25T14:35Z (UTC) or 2021-02-26T00:05+09:30.', field: 'solStart' };
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/, startTest = $('solStartTest').value.trim();
-    if ($('gap').checked && (!iso.test(startTest) || !isFinite(Date.parse(startTest)))) return { error: `Sun position: the series to forecast does not follow the learning series, so give the time of its first value too, in UTC (for instance ${isFinite(Date.parse(start)) ? new Date(new Date(Date.parse(start)).setUTCFullYear(new Date(Date.parse(start)).getUTCFullYear() + 1)).toISOString().slice(0, 16) + 'Z' : '2024-09-01T00:00Z'}, one year after the first learning value).` };
+    if ($('gap').checked && (!iso.test(startTest) || !isFinite(Date.parse(startTest)))) return { error: `Sun position: the series to forecast does not follow the learning series, so give the time of its first value too, in UTC (for instance ${isFinite(Date.parse(start)) ? new Date(new Date(Date.parse(start)).setUTCFullYear(new Date(Date.parse(start)).getUTCFullYear() + 1)).toISOString().slice(0, 16) + 'Z' : '2024-09-01T00:00Z'}, one year after the first learning value).`, field: 'solStartTest' };
     return Object.assign(o, { lat: +lat, lon: +lon, start, stamp: $('solStamp').value }, $('gap').checked ? { startTest } : {});
   }
   function readJob() {
@@ -501,7 +523,7 @@
     const selection = selectionSettings();
     if (!Number.isInteger(selection.keep) || selection.keep < 1 || selection.keep > 99) return fail('Percentage kept: enter a whole number from 1 to 99.');
     if (selection.method !== 'none' && !E.FEATURE_SELECTION_PREVIEW) return fail('This local preview has not loaded its input-selection engine. No filtered run was started.');
-    const sol = solarCfg(); if (sol && sol.error) return fail(sol.error);
+    const sol = solarCfg(); if (sol && sol.error) { fail(sol.error); if (sol.field) setTimeout(() => $(sol.field).focus(), 400); return; }
     if (sol && sol.night === 'sun' && 1440 % T) return fail('Sun position: the period T must divide one day (24 for hourly steps, 96 for 15 min, 288 for 5 min), so that the step is known.');
     return {
       train: L.values, test: F.values, models,
@@ -530,7 +552,7 @@
     job = nj; result = null; ran = API.snapshot(); $('results').classList.add('hidden'); $('kpis').innerHTML = ''; $('err').classList.remove('on'); // nothing from the previous run stays on screen
     $('go').disabled = true; $('stop').disabled = false; $('barfill').style.width = '0';
     $('status').textContent = 'Starting…'; t0 = performance.now();
-    try { worker = new Worker('worker.js?v=1.5.0'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
+    try { worker = new Worker('worker.js?v=1.5.1'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'progress') { $('barfill').style.width = (100 * m.f).toFixed(1) + '%'; $('status').textContent = `${Math.round(100 * m.f)} % · ${m.text}`; }
@@ -593,16 +615,15 @@
     const lags=Array.isArray(c.lags)?c.lags:info?.lags||null;
     const pcaComponents=c.pcaComponents??c['PCA components']??info?.pcaComponents;
     const applied=id==='arma'&&requested==='pca'?'none':selectionEligible(id)?requested:'none';
-    return {plotTests:plotTests(H()).byModel[id],parameters:FrugalCastSettings.describe(id,m,cfg,E.MODELS),applicable:selectionEligible(id)&&!(id==='arma'&&requested==='pca'),finalInputs:info,method:applied,requestedReduction:requested,keep:applied==='none'?undefined:cfg.inputSelection?.keep,
+    return {warnings:(result.modelWarnings||[]).filter(w=>w.model===id),plotTests:plotTests(H()).byModel[id],parameters:FrugalCastSettings.describe(id,m,cfg,E.MODELS),applicable:selectionEligible(id)&&!(id==='arma'&&requested==='pca'),finalInputs:info,method:applied,requestedReduction:requested,keep:applied==='none'?undefined:cfg.inputSelection?.keep,
       size:{mode:cfg.opt.inputs?'auto':'fixed',fraction:ran?.inputSize==='auto'?null:['1/10','1/4','1/2','1'][+(ran?.inputSize??1)],requested:cfg.lbFixed,retained:c.inputs??info?.order??lags?.length},
       pool:cfg.opt.inputs?Math.max(...cfg.lbOpts):cfg.lbFixed,lags,pcaComponents:Number.isInteger(pcaComponents)?pcaComponents:null,pcaVariance:c.pcaVariance??info?.explainedVariance,
       clock:{period:cfg.T>=2&&cfg.hourly!==false,weekly:!!cfg.weekly,annual:!!cfg.annual},preparation:cfg.prep||'none',rankedOn:['mi','pacf'].includes(applied)?'prepared learning series'+(cfg.prep==='profile'?' (mean profile removed)':''):null};
   }
   function inputDescription(id, m) {
     const d = inputDetails(id, m), descriptions = [];
-    if (d.finalInputs?.byPhase) descriptions.push(`Lags used (BIC, by target phase): ${d.finalInputs.byPhase.map(p=>`${p.phase}: 1–${p.order}${p.zeroCoefficients?' (zero coefficients)':''}`).join('; ')}`);
-    else if (!d.lags && d.finalInputs?.lags) descriptions.push(`Lags used (${d.finalInputs.criterion}): ${d.finalInputs.lags.join(', ')}`);
-    if (d.lags) descriptions.push(d.method==='none' ? `Lags used (${d.finalInputs?.criterion||'fixed'}): ${d.lags.every((v,i)=>v===i+1)&&d.lags.length>1?'1–'+d.lags.length:d.lags.join(', ')}${id==='arma'?' (p = '+d.lags.length+')':''}` : `${d.method==='pca'?'Input lags before PCA':'Lags kept'} (${d.method.toUpperCase()}, ${d.keep} %): ${d.lags.join(', ')}`);
+    if (d.finalInputs?.byPhase) descriptions.push(FrugalCastSettings.summarizePhases(d.finalInputs.byPhase));
+    else if (d.lags) descriptions.push(d.method==='none' ? `Lags used (${d.finalInputs?.criterion||'fixed'}): ${FrugalCastSettings.summarizeLags(d.lags)}${id==='arma'?' (p = '+d.lags.length+')':''}` : `${d.method==='pca'?'Input lags before PCA':'Lags kept'} (${d.method.toUpperCase()}, ${d.keep} %): ${FrugalCastSettings.summarizeLags(d.lags)}`);
     else if (job.cfg.inputSelection?.method !== 'none' && job.cfg.inputSelection?.method && d.applicable) descriptions.push('Selected lags were not reported by this preview engine.');
     else if (job.cfg.inputSelection?.method !== 'none' && job.cfg.inputSelection?.method && !d.applicable) descriptions.push('Input selection does not apply to this model.');
     if (d.pcaComponents !== null) descriptions.push(`PCA: ${d.pcaComponents} components (${(100 * d.pcaVariance).toFixed(1)} % explained variance)`);
@@ -614,7 +635,7 @@
     const escapeAttr=t=>String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
     const lab=k=>params[k]?.label||k;
     const title=k=>escapeAttr(params[k]?.title||'Fitted value; see model reference.');
-    const featureKeys = ['maxLag', 'candidatePool', 'extension', 'lags', 'inputSelection', 'inputKeep', 'pcaComponents', 'pcaVariance', 'pcaKeep', 'pcaDefinition', 'PCA components'];
+    const featureKeys = [...(id==='par'?['orders p(h)']:[]), 'maxLag', 'candidatePool', 'extension', 'lags', 'inputSelection', 'inputKeep', 'pcaComponents', 'pcaVariance', 'pcaKeep', 'pcaDefinition', 'PCA components'];
     const rows = keys.filter(k => !featureKeys.includes(k) && c[k] !== null && c[k] !== undefined).map(k => {
       const searched=params[k]?.searched===true;
       return `<div class="row set"><span title="${title(k)}">${lab(k)}${searched?' <i class="cvk" title="Chosen by temporal cross-validation">CV</i>':''}</span><b>${typeof c[k]==='number'?+c[k].toPrecision(4):c[k]}</b></div>`;
@@ -624,13 +645,15 @@
     const tried = T.length ? `<details class="tried"><summary>${T.length} configurations tested</summary><table><thead><tr>${keysT.map(k => `<th title="${title(k)}">${lab(k)}</th>`).join('')}<th>RMSE</th>${canNormalize ? '<th>nRMSE</th>' : ''}</tr></thead><tbody>${T.map((o, i) => `<tr${i ? '' : ' class="kept"'}>${keysT.map(k => `<td>${typeof o[k] === 'number' ? +o[k].toPrecision(4) : o[k]}</td>`).join('')}<td>${fmt(o.cvRmse)}</td>${canNormalize ? `<td>${Number.isFinite(o.cvRmse) ? (o.cvRmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}</tr>`).join('')}</tbody></table></details>` : '';
     const folds = m.cvFolds?.length ? `<details class="tried"><summary>Validation by fold (${H().cvValidation?.used ?? m.cvFolds.length} used)</summary><table><thead><tr><th scope="col">Fold</th><th scope="col">Points scored</th><th scope="col">RMSE</th>${canNormalize ? '<th scope="col">nRMSE</th>' : ''}<th scope="col">Bias</th></tr></thead><tbody>${m.cvFolds.map((f, i) => `<tr><th scope="row">${i + 1}</th><td>${fmt(f.n)}</td><td>${fmt(f.rmse)}</td>${canNormalize ? `<td>${Number.isFinite(f.rmse) ? (f.rmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}<td>${fmt(f.bias)}</td></tr>`).join('')}</tbody></table><small>Fold k: fitted on blocks 1 to k of the learning series, scored on block k + 1. A fold with a larger error often covers a harder season. Bias = forecast − observation.${canNormalize ? ` Validation scale ${fmt(m.cvDen)}.` : ''}</small></details>` : '';
     const inputs = inputDescription(id, m).map(t => `<p class="feature-detail">${t.replace(/</g, '&lt;')}</p>`).join('');
-    return `<div class="sets"><div class="row"><span>Settings kept</span><small>validation RMSE ${fmt(m.cvRmse)}</small></div>${rows || '<div class="row set"><span>none (no setting)</span></div>'}${FrugalCastSettings.note(id)?'<p class="hint">'+FrugalCastSettings.note(id)+'</p>':''}${inputs}${folds}${tried}</div>`;
+    return `<div class="sets"><div class="row"><span>Settings kept</span><small>validation RMSE ${fmt(m.cvRmse)}</small></div>${rows || (id==='par'?'':'<div class="row set"><span>none (no setting)</span></div>')}${FrugalCastSettings.note(id)?'<p class="hint">'+FrugalCastSettings.note(id)+'</p>':''}${inputs}${folds}${tried}</div>`;
   }
   function kpis() {
     const h = H(), ms = live(h), bn = best('nrmse', ms.map(id => h.models[id].score.nrmse));
     const sc0 = h.persistence.n, positiveOnly = result.solar?.scoreOn === 'day';
     $('rsub').textContent = `Learning: ${job.train.length.toLocaleString('en')} values · Test: ${job.test.length.toLocaleString('en')} values · Horizon ${h.h} · ${sc0.toLocaleString('en')} of ${h.y.length.toLocaleString('en')} forecasts scored` + (positiveOnly ? (result.solar.night === 'sun' ? ` · daytime targets (sun above ${result.solar.dayMin}°)` : ' · observed targets > 0') : '') + (!result.solar ? '' : result.solar.night === 'sun' ? ' · night from the sun position written as 0 (causal)' : result.solar.night === 'none' ? ' · no night rule' : ' · night (observed 0) written as 0: not causal');
     const warnings = new Set(live(h).flatMap(id => Object.values(h.models[id].score.notes || {})).filter(x => typeof x === 'string'));
+    for(const note of result.migrationNotes||[])warnings.add(note);
+    for(const note of result.modelWarnings||[])warnings.add(note.message);
     if (h.cvValidation?.warning) warnings.add(h.cvValidation.warning);
     if (result.solar?.warning) warnings.add('Sun position: ' + result.solar.warning);
     if (h.cvValidation?.normalizationNote) warnings.add(`Validation: ${h.cvValidation.normalizationNote}`);
@@ -773,11 +796,12 @@
   function drawDx() {
     if (!result) return;
     const sel = [...document.querySelectorAll('.dx:checked')].map(c => c.value), h = H(), ms = shown(h);
-    $('dx').innerHTML = sel.map(k => `<figure class="${k === 'fan' ? 'wide' : ''}"><div style="position:relative"><canvas id="dx-${k}"></canvas>${diagnosticLine(k,h,ms)}</div><figcaption>${CAP[k]}</figcaption></figure>`).join('');
+    $('dx').innerHTML = sel.map(k => `<figure class="${k === 'fan' || k === 'data' ? 'wide' : ''}"><div style="position:relative"><canvas id="dx-${k}"></canvas>${diagnosticLine(k,h,ms)}</div><figcaption>${CAP[k]}</figcaption></figure>`).join('');
     if(sel.some(k=>['sc','pit','hist'].includes(k)))$('dx').insertAdjacentHTML('beforeend','<p class="hint wide">p-values are indicative: errors are autocorrelated.</p>');
     for (const k of sel) PLOT[k]($('dx-' + k), h, ms);
   }
   const CAP = {
+    data: 'Distribution of the learning values (blue) and of the values to forecast (pink), smoothed by a Gaussian kernel (Silverman bandwidth). Skewness 0 = symmetric; kurtosis 3 = tails of a normal law. When the two curves differ, the test period does not look like the learning period, and scores may not carry over to other periods.',
     fan: 'Dots are observations and the dashed line is the forecast median; darker bands cover the middle of the forecast distribution (40–60 %), lighter bands extend to 10–90 %.',
     rel: 'For each forecast centile, the share of observations that fell below it; on the diagonal, the forecast probabilities match the observed frequencies.',
     pit: 'If the forecast probabilities are right, every bar sits on the dashed line: each tenth of the forecast distribution receives a tenth of the observations. The p-value tests whether the bars depart from this flat line by more than chance (χ² test, 5 %). Bold: they do, so the probabilities are off: a U shape means intervals too narrow, a hump too wide, a slope a bias.',
@@ -786,6 +810,57 @@
     hist: 'How large the forecast errors are and how often: centred on 0 and narrow is best. The p-value tests whether errors follow a normal law (Jarque–Bera, 5 %). Bold: errors are compatible with a normal law (no significant departure, which is not a proof of normality); not bold: they are skewed or have heavy tails. This is rare with many observations and is not required for a useful forecast.',
   };
   const PLOT = {
+    data(cv, train, test, solar, nightOut, prep) { // never blocks the page: any problem with the series gives a short alert in the frame instead of the plot
+      if (!cv) return;
+      try { PLOT.dataPlot(cv, train, test, solar, nightOut, prep); }
+      catch (e) { const [g] = setup(cv, 60); g.fillStyle = MUTED; g.textAlign = 'left'; g.fillText(`Distribution not drawn: ${e && e.message ? e.message : 'unexpected values'}. The forecasts are not affected.`, 20, 30); }
+    },
+    dataPlot(cv, train, test, solar, nightOut, prep) {
+      const fail = msg => { throw new Error(msg); };
+      if (!train || !test) fail('paste both series first');
+      const D = self.FrugalCastData; if (!D) fail('the distribution module did not load (reload the page)');
+      const keep = v => Number.isFinite(v) && (!solar || v > 0);
+      const rawA = Array.from(train), rawB = Array.from(test);
+      const A = rawA.filter(keep), B = rawB.filter(keep);
+      if (A.length < 2) fail(`only ${A.length} usable learning value${A.length === 1 ? '' : 's'}`);
+      if (B.length < 2) fail(`only ${B.length} usable value${B.length === 1 ? '' : 's'} to forecast`);
+      const lost = rawA.concat(rawB).filter(v => !Number.isFinite(v)).length;
+      const [g, W, Ht] = setup(cv, 320), x0 = 52, pw = W - 66, top = 74, ph = Ht - top - 28;
+      // a constant series has no spread, hence no kernel density: it is drawn as a vertical line at its single value;
+      // a varying series whose bandwidth is not a positive finite number (underflow, overflow) gives an alert, never a false density
+      const constant = s => { let a = Infinity, b = -Infinity; for (const v of s) { if (v < a) a = v; if (v > b) b = v; } return a === b; };
+      const cA = constant(A), cB = constant(B), hA = cA ? NaN : D.bandwidth(A), hB = cB ? NaN : D.bandwidth(B), all = A.concat(B);
+      if (!cA && !(hA > 0 && Number.isFinite(hA)) || !cB && !(hB > 0 && Number.isFinite(hB))) fail('the value scale is too small or too large to draw a density');
+      let lo = Infinity, hi = -Infinity; for (const v of all) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      const spread = Math.max(cA ? 0 : hA, cB ? 0 : hB) || Math.max(1, Math.abs(lo) * 0.1);
+      const vmin = lo; lo -= 3 * spread; hi += 3 * spread; if (vmin >= 0) lo = Math.max(lo, 0); if (!(hi > lo)) { lo -= 1; hi += 1; }
+      if (!(Number.isFinite(lo) && Number.isFinite(hi) && Number.isFinite(hi - lo) && hi > lo)) fail('the value range is too wide to plot');
+      const grid = Array.from({ length: 240 }, (_, i) => lo + (hi - lo) * i / 239);
+      if (!grid.every(Number.isFinite) || grid[239] <= grid[0]) fail('the value range cannot be plotted');
+      const fA = cA ? null : D.kde(A, grid, hA), fB = cB ? null : D.kde(B, grid, hB);
+      if ([fA, fB].some(f => f && f.some(v => !Number.isFinite(v)))) fail('the density could not be computed');
+      let peak = 0; for (const f of [fA, fB]) if (f) for (const v of f) if (v > peak) peak = v;
+      const ymax = peak * 1.2 || 1;
+      const num = v => !Number.isFinite(v) ? '–' : v !== 0 && (Math.abs(v) >= 1e6 || Math.abs(v) < 1e-3) ? v.toExponential(2) : Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('en') : (+v.toPrecision(3)).toString();
+      yAxis(g, x0, top, pw, ph, 0, 1.2, 4); xAxis(g, x0, top + ph, pw, lo, hi, 5, num); // relative density: 1 = highest peak of the two curves
+      [[fA, A, COLORS[0]], [fB, B, COLORS[1]]].forEach(([f, s, c]) => {
+        g.strokeStyle = c; g.fillStyle = c + '22'; g.lineWidth = 2; g.beginPath();
+        if (!f) { const x = x0 + pw * (s[0] - lo) / (hi - lo); g.moveTo(x, top + ph); g.lineTo(x, top + ph / 6); g.stroke(); g.lineWidth = 1; return; }
+        g.moveTo(x0, top + ph);
+        f.forEach((v, i) => g.lineTo(x0 + pw * i / 239, top + ph - ph * v / ymax)); g.lineTo(x0 + pw, top + ph); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1;
+      });
+      if (!fA || !fB) { g.fillStyle = MUTED; g.textAlign = 'center'; g.fillText(`${!fA && !fB ? 'Both series are' : (!fA ? 'Learning values are' : 'Values to forecast are')} constant: vertical line, no density`, x0 + pw / 2, top + ph / 6 - 6); g.textAlign = 'left'; }
+      const block = (m, label, c, x, align) => {
+        g.textAlign = align; g.fillStyle = c; g.font = 'bold 12px system-ui,Segoe UI,sans-serif'; g.fillText(`${label} (n = ${m.n.toLocaleString('en')})`, x, 16);
+        g.font = '12px system-ui,Segoe UI,sans-serif'; g.fillStyle = INK;
+        g.fillText(`mean ${num(Math.abs(m.mean) < 1e-9 * (m.sd || 1) ? 0 : m.mean)} · sd ${num(m.sd)}`, x, 34); g.fillText(`skewness ${num(m.skewness)} · kurtosis ${num(m.kurtosis)}`, x, 52); // a centred series shows mean 0, not a rounding residue
+      };
+      block(D.moments(A), 'Learning', COLORS[0], x0 + 4, 'left'); block(D.moments(B), 'To forecast', COLORS[1], x0 + pw - 4, 'right');
+      g.fillStyle = MUTED; g.textAlign = 'right'; const left = [nightOut ? 'night zeros' : '', lost ? `${lost.toLocaleString('en')} missing value${lost === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+      const unit = { center: 'value minus learning mean', standard: 'standardized value', profile: 'value minus mean profile' }[prep] || 'value';
+      g.fillText(left ? `${unit} → (${left} left out)` : `${unit} →`, x0 + pw - 4, top + 12);
+      g.textAlign = 'left'; g.fillText('↑ density (1 = highest peak)', x0 + 6, top + 12);
+    },
     fan(cv, h, ms) {
       if (!cv) return;
       const panel = 220, [g, W] = setup(cv, Math.max(40, panel * ms.length + 6));
@@ -911,7 +986,7 @@
   // ---------- jobs from outside (API.md): #job= link, .json file (opened or dropped). ?job=<url> and postMessage removed (Cyril, 13 Nov. 2026): automation goes through FrugalCast Local ----------
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
-  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
+  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
   const API = (() => {
     let via = null, asked = false;
     const enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -992,10 +1067,12 @@
         fixed: { inputs: lb ? lb[+$('lbFix').value] : undefined, neurons: +$('nhFix').value, ridge: +$('lamFix').value, activation: $('act').value },
         inputSize: $('inputSize').value, pca: $('inputSelection').value === 'pca', pcaVar: +$('inputKeep').value / 100, inputSelection: selectionSettings(),
         interval: Object.assign($('asym').checked ? { kind: $('bandKind').value, mode: 'asymmetric', lower: +$('qlo').value, upper: +$('qhi').value } : { kind: $('bandKind').value, mode: 'symmetric', coverage: +$('cov').value }, { perPhase: $('bandPhase').checked }),
-        prep: radio('prep'), norm: radio('norm'), clip: $('clip').checked, solar: solarCfg() };
+        prep: radio('prep'), norm: radio('norm'), clip: $('clip').checked, solar: solarSave() };
+      const modelWarnings=E.modelWarnings({train:j.learn,models:j.models,cfg:{T:r.T}});
+      if(modelWarnings.length)j.modelWarnings=modelWarnings;
       // Descriptive fitted metadata only: never reuse it as a new filter ranking.
       // A changed series or setting must not carry a previous run's retained lags.
-      const comparable = o => { const { label, learn, forecast, fittedInputs, retainedInputs, ...rest } = o; return JSON.stringify(rest); };
+      const comparable = o => { const { label, learn, forecast, fittedInputs, retainedInputs, modelWarnings, ...rest } = o; return JSON.stringify(rest); };
       if (result && ran && job && comparable(j) === comparable(ran) && j.learn.length===job.train.length && j.forecast.length===job.test.length && j.learn.every((v,i)=>v===job.train[i]) && j.forecast.every((v,i)=>v===job.test[i])) {
         j.retainedInputs={infoOnly:true,byHorizon:Object.fromEntries(result.horizons.map(h=>[String(h.h),Object.fromEntries(Object.entries(h.models).map(([id,m])=>[id,inputDetails(id,m)]))]))};
         j.fittedInputs={infoOnly:true,byModel:j.retainedInputs.byHorizon[String(H().h)]};
@@ -1005,7 +1082,7 @@
     function results() {
       const h = H(), j = ran; // settings frozen at the click: changing a field afterwards does not alter the export
       return { format: 'frugalcast-results/1', tool: 'FrugalCast', url: SITE, cite: CITE, licence: 'Free for non-commercial use (PolyForm Noncommercial 1.0.0 / CC BY-NC 4.0). Please cite.',
-        settings: j, diagnostics: plotTests(h), horizon: h.h, step: h.t.map(t => t + 1), observed: h.y,
+        settings: j, modelWarnings:result.modelWarnings||[], diagnostics: plotTests(h), horizon: h.h, step: h.t.map(t => t + 1), observed: h.y,
         models: Object.fromEntries(live(h).map(id => {
           const m = h.models[id];
           return [id, { name: E.MODELS[id].name, forecast: m.pred, lower: m.lo, upper: m.hi, interval: m.interval, score: m.score, scoreAll: m.scoreAll, chosen: m.chosen, parameters: FrugalCastSettings.describe(id,m,job.cfg,E.MODELS), inputs: inputDetails(id, m), inputDetails: inputDetails(id, m), lambda: m.lambda ?? m.chosen?.['ridge λ (GCV)'] ?? m.chosen?.ridge, validationRmse: m.cvRmse, validationScale: m.cvDen, validationFolds: m.cvFolds, tried: m.tried }];
@@ -1033,7 +1110,7 @@
       via = how;
       try { apply(j); } catch (e) { via = null; fail(`The job could not be read: ${e.message}.`, 'Job not loaded'); return; }
       // never computed on arrival: the reader checks the series and settings, then clicks Run
-      $('status').textContent = `${j.learn != null ? 'Settings and data' : 'Settings'} loaded from ${how}. Check the series and the settings, then click Run.`;
+      $('status').textContent = `${j.learn != null ? 'Settings and data' : 'Settings'} loaded from ${how}.${(j.armaMethod==='moments'||j.cfg?.armaMethod==='moments')?' moments retired in 1.5.1, HR direct used.':''} Check the series and the settings, then click Run.`;
       $('go').scrollIntoView({ behavior: 'smooth', block: 'center' }); try { $('go').focus({ preventScroll: true }); } catch (e) { /* old browser */ }
     }
     function citeBox() {

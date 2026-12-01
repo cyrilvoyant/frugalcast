@@ -21,13 +21,13 @@
  gamma:['season smoothing γ','Weight of the new seasonal deviation when updating Holt–Winters seasonality.'],
  theta:['estimated θ','Coefficient estimated from the learning series, rather than chosen from a parameter grid.'],
  window:['smoothing window (steps)','Window length used to estimate the exponential-smoothing reference from the learning series.'],
- 'orders p(h)':['phase-specific AR orders','Range and median of the orders selected separately for each target phase by BIC.']
+ 'orders p(h)':['phase-specific AR orders','Range and median; order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound).']
  };
  function describe(id,m,cfg,models){
   const chosen=m.chosen||{},tried=m.tried||[],model=models[id]||{},grid=Array.isArray(model.grid)?model.grid:null;
   return Object.fromEntries(Object.keys(chosen).filter(k=>definitions[k]).map(k=>{
    let [label,title]=definitions[k];
-   if(k==='theta')title=id==='arma'?'Moving-average coefficient estimated by Hannan–Rissanen on the learning series.':'Theta coefficient estimated by least squares on the learning series.';
+   if(k==='theta')title=id==='arma'?'Direct-horizon regression coefficient on the current long-AR residual z(t); estimated by least squares, not mapped to an invertible-MA root.':'Theta coefficient estimated by least squares on the learning series.';
    if(k==='lam'&&['elmmae','elml3','elmlp','elmhuber','elmm'].includes(id))label='first-pass ridge λ';
    if(k==='lam'&&id==='elmtik')title='Anisotropic Tikhonov coefficient multiplying each diagonal entry of HᵀH divided by the fit size.';
    if(k==='lam'&&['elmlogmse','elmboxcox','elmglm'].includes(id))title='Diagonal ridge penalty in the transformed-target or weighted output solve.';
@@ -41,6 +41,17 @@
    return [k,{key:k,label,title,value:chosen[k],criterion,searched:criterion==='CV',values}];
   }));
  }
- function note(id){return id==='elmhuber'?'Huber threshold: 1.345 × MAD-based residual scale of the first pass (fixed).':id==='elmm'?'Welsch scale: 2.985 × MAD-based residual scale of the first pass (fixed).':id==='complexar'?'Original constants: 6 complex lags without reduction; volatility window 30 steps; ridge 3.74, from the paper.':id==='cliper'?'Correlation and mean estimated on learning data.':id==='blendcorr'||id==='blendls'?'Mixing weight λ estimated separately for each phase.':id==='artu'?'Two coefficients read from tables using learning-series correlations.':null;}
- const api={describe,note};if(typeof module==='object'&&module.exports)module.exports=api;else root.FrugalCastSettings=api;
+ function note(id){return id==='par'?'PAR direct: order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound).':id==='elmhuber'?'Huber threshold: 1.345 × MAD-based residual scale of the first pass (fixed).':id==='elmm'?'Welsch scale: 2.985 × MAD-based residual scale of the first pass (fixed).':id==='complexar'?'Original constants: 6 complex lags without reduction; volatility window 30 steps; ridge 3.74, from the paper.':id==='cliper'?'Correlation and mean estimated on learning data.':id==='blendcorr'||id==='blendls'?'Mixing weight λ estimated separately for each phase.':id==='artu'?'Two coefficients read from tables using learning-series correlations.':null;}
+ function summarizeLags(lags){
+  if(!lags?.length)return 'none';
+  if(lags.every((v,i)=>i===0||v===lags[i-1]+1))return lags.length===1?String(lags[0]):`${lags[0]}–${lags[lags.length-1]}`;
+  return lags.length<=12?lags.join(', '):`${lags.length} lags: ${lags.slice(0,8).join(', ')}…`;
+ }
+ function summarizePhases(phases){
+  const orders=phases.map(p=>p.zeroCoefficients?0:p.order).sort((a,b)=>a-b),n=orders.length;
+  if(!n)return 'No phase-specific order available.';
+  const mid=n>>1,median=n%2?orders[mid]:(orders[mid-1]+orders[mid])/2,zero=phases.filter(p=>p.zeroCoefficients).length;
+  return `Order chosen by BIC for each of the ${n} phases: ${orders[0]} to ${orders[n-1]}, median ${median}; ${zero} all-zero phases${zero?' (night for solar data)':''}.`;
+ }
+ const api={describe,note,summarizeLags,summarizePhases};if(typeof module==='object'&&module.exports)module.exports=api;else root.FrugalCastSettings=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -18,7 +18,10 @@
 <meta name="twitter:image" content="https://frugalcast.cyrilvoyant.com/og-image.png">
 <link rel="author" href="https://orcid.org/0000-0003-0242-7377">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%2307569a%27/%3E%3Cpath d=%27M4 22 C9 21 10 11 15 12 S21 23 28 9%27 stroke=%27%23fff%27 stroke-width=%273%27 fill=%27none%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=1.5.0">
+<link rel="stylesheet" href="style.css?v=1.5.1">
+<link rel="stylesheet" href="/katex/katex.min.css">
+<script defer src="/katex/katex.min.js"></script>
+<script defer src="/katex/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false})"></script>
 <style>
   .doc{max-width:860px;margin:0 auto;padding:1.2rem 16px 3rem;line-height:1.6}
   .doc h1{margin:.6rem 0 .3rem}.doc h2{margin-top:2.2rem;padding-top:.6rem;border-top:1px solid var(--line)}
@@ -35,13 +38,13 @@
 <body>
 <div class="topbar"><div class="wrap">
   <strong>FrugalCast</strong><span class="motto">by Cyril Voyant · Mines Paris – PSL</span>
-  <nav><a href="./">Back to the benchmark</a><a href="#protocol">Protocol</a><a href="#limits">Known limits</a><a href="#versions">Versions</a></nav>
+  <nav><a href="./">Back to the benchmark</a><a href="#protocol">Protocol</a><a href="#model-equations">Model equations</a><a href="#metrics">Metrics</a><a href="#limits">Known limits</a><a href="#versions">Versions</a></nav>
 </div></div>
 
 <main class="doc">
 <h1>Protocol</h1>
-<p>What FrugalCast does, step by step, as written in <a href="engine.js">engine.js</a>. Every model goes through the same steps, so that the comparison is fair. Engine 1.4.1.</p>
-<nav class="toc"><a href="#data">1 Data</a><a href="#samples">2 Samples</a><a href="#cv">3 Settings</a><a href="#intervals">4 Intervals</a><a href="#night">5 Night</a><a href="#metrics">6 Metrics</a><a href="#nice">7 NICE</a><a href="#wilcoxon">8 Wilcoxon</a><a href="#repro">9 Reproducibility</a><a href="#limits">Known limits</a><a href="#versions">Versions</a></nav>
+<p>What FrugalCast does, step by step, as written in <a href="engine.js">engine.js</a>. Every model goes through the same steps, so that the comparison is fair. Engine 1.5.1.</p>
+<nav class="toc"><a href="#data">1 Data</a><a href="#samples">2 Samples</a><a href="#cv">3 Settings</a><a href="#intervals">4 Intervals</a><a href="#night">5 Night</a><a href="#metrics">6 Metrics</a><a href="#nice">7 NICE</a><a href="#wilcoxon">8 Wilcoxon</a><a href="#repro">9 Reproducibility</a><a href="#input-reduction">10 Inputs</a><a href="#model-equations">11 Models</a><a href="#par-order-bound">12 PAR bound</a><a href="#plot-diagnostic-tests">13 Plot tests</a><a href="#limits">Known limits</a><a href="#versions">Versions</a></nav>
 
 <h2 id="protocol"><span id="data"></span>1. Data: two series, one after the other</h2>
 <ul>
@@ -53,7 +56,7 @@
 
 <h2 id="samples">2. Samples</h2>
 <p>A sample is an issue time <i>t</i>. Its inputs are the last <i>LB</i> values up to <i>t</i>, its target is the value at <i>t</i> + <i>h</i> (horizon <i>h</i> steps):</p>
-<div class="eq">inputs: S<sub>t−LB+1</sub>, …, S<sub>t</sub> &nbsp;&nbsp;→&nbsp;&nbsp; target: S<sub>t+h</sub></div>
+<div class="eq">\[ \text{inputs: } S_{t-LB+1},\ \dots,\ S_t \;\longrightarrow\; \text{target: } S_{t+h} \]</div>
 <ul>
 <li>Input sizes tried: 1/10, 1/4, 1/2 and all of one period <i>T</i>, capped at 500 values (for <i>T</i> = 288: 29, 72, 144, 288). Without a period: 3, 8, 16, 32.</li>
 <li>Lag inputs are standardised with the mean and standard deviation of the learning rows. Clock inputs: sine and cosine of the phase of the target (hour of the day), and on request of the day of the week and of the day of the year.</li>
@@ -86,16 +89,16 @@
 <p>Scores on <b>daytime targets</b> (sun above 5°, or observed value above 0 without the sun position) are the usual choice for solar data: night values are easy (0) and would make every model look better than it is. The page warns when more than 1 % of the learning values are above 0 while the sun is below the horizon: the coordinates, the time or the stamp convention are then probably wrong.</p>
 
 <h2 id="metrics">6. Metrics</h2>
-<p>On the <i>n</i> scored targets y<sub>i</sub>, forecasts ŷ<sub>i</sub>, persistence forecasts p<sub>i</sub> = y at the issue time, interval [l<sub>i</sub>, u<sub>i</sub>] at levels q<sub>lo</sub> and q<sub>hi</sub>:</p>
-<div class="eq">RMSE = √( (1/n) Σ (y<sub>i</sub> − ŷ<sub>i</sub>)² ) &nbsp;&nbsp; MAE = (1/n) Σ |y<sub>i</sub> − ŷ<sub>i</sub>| &nbsp;&nbsp; MBE = (1/n) Σ (ŷ<sub>i</sub> − y<sub>i</sub>)</div>
-<div class="eq">nRMSE = RMSE / D, &nbsp; D = mean of the scored y (or their standard deviation when the mean is not positive, or 1 for “none”)</div>
-<div class="eq">PICP = share of y<sub>i</sub> in [l<sub>i</sub>, u<sub>i</sub>] &nbsp;&nbsp; ACE = PICP − (q<sub>hi</sub> − q<sub>lo</sub>) &nbsp;&nbsp; MIL = (1/n) Σ (u<sub>i</sub> − l<sub>i</sub>)</div>
-<div class="eq">Winkler = (1/n) Σ [ (u<sub>i</sub> − l<sub>i</sub>) + (l<sub>i</sub> − y<sub>i</sub>)/q<sub>lo</sub> if y<sub>i</sub> &lt; l<sub>i</sub> + (y<sub>i</sub> − u<sub>i</sub>)/(1 − q<sub>hi</sub>) if y<sub>i</sub> &gt; u<sub>i</sub> ]</div>
-<div class="eq">CRPS ≈ (1/n) Σ (2/99) Σ<sub>k=1..99</sub> ρ<sub>k/100</sub>(y<sub>i</sub> − c<sub>i,k</sub>), &nbsp; ρ<sub>τ</sub>(u) = u (τ − 1<sub>u&lt;0</sub>), &nbsp; c<sub>i,k</sub> = centile k</div>
+<p>On the \(n\) scored targets \(y_i\), forecasts \(\hat y_i\), persistence forecasts \(p_i\) (= \(y\) at the issue time), interval \([l_i,u_i]\) at levels \(q_{\mathrm{lo}}\) and \(q_{\mathrm{hi}}\):</p>
+<div class="eq">\[ \mathrm{RMSE}=\sqrt{\frac1n\sum_{i=1}^{n}(y_i-\hat y_i)^2},\qquad \mathrm{MAE}=\frac1n\sum_{i=1}^{n}\lvert y_i-\hat y_i\rvert,\qquad \mathrm{MBE}=\frac1n\sum_{i=1}^{n}(\hat y_i-y_i) \]</div>
+<div class="eq">\[ \mathrm{nRMSE}=\frac{\mathrm{RMSE}}{D} \]<p>with \(D\) = mean of the scored \(y\) (or their standard deviation when the mean is not positive, or 1 for “none”).</p></div>
+<div class="eq">\[ \mathrm{PICP}=\frac1n\sum_{i=1}^{n}\mathbf 1\{l_i\le y_i\le u_i\},\qquad \mathrm{ACE}=\mathrm{PICP}-(q_{\mathrm{hi}}-q_{\mathrm{lo}}),\qquad \mathrm{MIL}=\frac1n\sum_{i=1}^{n}(u_i-l_i) \]</div>
+<div class="eq">\[ \mathrm{Winkler}=\frac1n\sum_{i=1}^{n}\Big[(u_i-l_i)+\frac{l_i-y_i}{q_{\mathrm{lo}}}\,\mathbf 1\{y_i&lt;l_i\}+\frac{y_i-u_i}{1-q_{\mathrm{hi}}}\,\mathbf 1\{y_i&gt;u_i\}\Big] \]</div>
+<div class="eq">\[ \mathrm{CRPS}\approx\frac1n\sum_{i=1}^{n}\frac{2}{99}\sum_{k=1}^{99}\rho_{k/100}\big(y_i-c_{i,k}\big),\qquad \rho_\tau(u)=u\,\big(\tau-\mathbf 1\{u&lt;0\}\big) \]<p>with \(c_{i,k}\) the forecast centile \(k\).</p></div>
 <p>Normalised errors are fractions (0.42), not percentages, and they can exceed 1. R² and Pearson's r are also given.</p>
 
 <h2 id="nice">7. NICE: compared with persistence</h2>
-<div class="eq">NICE<sup>k</sup> = ( (1/n) Σ |y<sub>i</sub> − ŷ<sub>i</sub>|<sup>k</sup> )<sup>1/k</sup> / ( (1/n) Σ |y<sub>i</sub> − p<sub>i</sub>|<sup>k</sup> )<sup>1/k</sup>, &nbsp; k = 1, 2, 3; &nbsp; NICE<sup>Σ</sup> = (NICE¹ + NICE² + NICE³) / 3</div>
+<div class="eq">\[ \mathrm{NICE}^{k}=\frac{\Big(\frac1n\sum_{i=1}^{n}\lvert y_i-\hat y_i\rvert^{k}\Big)^{1/k}}{\Big(\frac1n\sum_{i=1}^{n}\lvert y_i-p_i\rvert^{k}\Big)^{1/k}},\quad k=1,2,3,\qquad \mathrm{NICE}^{\Sigma}=\frac{\mathrm{NICE}^1+\mathrm{NICE}^2+\mathrm{NICE}^3}{3} \]</div>
 <p>NICE below 1: the model does better than persistence (repeating the last value). NICE of 1 or more is shown in red with an asterisk: the model is not reliable on this series. Reference: Voyant et al., NICE, 2025 (see the references on the main page).</p>
 
 <h2 id="wilcoxon">8. Are two models really different? Wilcoxon signed-rank test</h2>
@@ -103,7 +106,7 @@
 <li>On demand, under the score table, for every pair of ticked models, on the same scored targets, one every h steps at horizon h: two neighbouring targets share h − 1 steps of the same path, so their errors overlap and would make the test far too optimistic (h = 1: every target).</li>
 <li>For each target: d<sub>i</sub> = |error of model A| − |error of model B|. Zero differences are dropped, the |d<sub>i</sub>| are ranked (average ranks for ties) and W<sup>+</sup> is the sum of the ranks of the positive d<sub>i</sub>. Two-sided test, normal approximation with tie and continuity corrections (Wilcoxon, 1945), from 20 nonzero differences; below, exact p-value from the 2<sup>n</sup> equally likely sign patterns of the ranks. Checked against <code>scipy.stats.wilcoxon</code>.</li>
 </ul>
-<div class="eq">z = ( |W<sup>+</sup> − n(n+1)/4| − 0.5 ) / √( n(n+1)(2n+1)/24 − Σ(t³ − t)/48 ), &nbsp;&nbsp; p = 2 (1 − Φ(z))</div>
+<div class="eq">\[ z=\frac{\big\lvert W^{+}-\frac{n(n+1)}{4}\big\rvert-0.5}{\sqrt{\frac{n(n+1)(2n+1)}{24}-\frac{\sum (t^3-t)}{48}}},\qquad p=2\,\big(1-\Phi(z)\big) \]</div>
 <p><b>The p-value</b> is the probability of seeing a difference at least this large if the two models were in fact equally accurate. Below 0.05, the difference is called significant at the 5 % level. Above, the data do not show a difference, which does not prove the models equal. The p-value says nothing about the size of the gain. The test looks at the typical error, while RMSE is driven by the largest errors: on the Alice Springs example at h = 1, ARTU and ARMA have close RMSE (538 and 549 W), but ARTU is closer to the observation on 68 % of the 688 daytime targets (median absolute error 94 W against 214 W), so p &lt; 0.001. Even one step apart, successive errors of a time series can be correlated, so the test stays somewhat optimistic (the true p-value is larger). With few targets (long horizon, short series), p-values are large: not significant, which does not prove the models equal. With many pairs, a few p-values fall below 0.05 by chance: about 5 % of the pairs when all models are equal.</p>
 
 <h2 id="repro">9. Reproducibility</h2>
@@ -112,6 +115,264 @@
 <li>The JSON export holds every setting, the SHA-256 of the engine and of both series, all the Wilcoxon pairs and the BibTeX references. FrugalCast Local writes a <code>manifest.json</code> with the SHA-256 of the inputs and of every output file, and checks a results folder with <code>verify</code>.</li>
 <li>Your data never leave your browser: everything is computed on your computer.</li>
 </ul>
+
+<section id="input-reduction"><h2>10. Input reduction</h2><p>The Inputs block selects a fixed fraction of a period, or Auto (temporal CV), and one reduction: None, MI, PACF or PCA. With reduction, Auto uses the largest candidate window. Keep p % retains max(1, round(p × M / 100)) lags or components, halves rounded up. None disables input reduction; model estimation follows the version-specific definitions below.</p><p>MI is discrete histogram mutual information (base 2, Sturges bins); PACF ranks absolute direct-horizon partial correlations after removing more recent lags. They are computed once per horizon on the prepared learning series only; no test values enter ranking. Shared supervised ranking can make internal validation optimistic. The final test remains separate.</p><p>PCA is fitted within each training fold on standardized lag inputs. The percentage now controls the number of components, not a target variance share; explained variance is reported. For complex AR, the basis is fitted on centered/scaled real level lags only; volatility is divided by the same scales without centering, then projected with the same basis. The level target is centered with the learning mean and this mean is added back. This is a FrugalCast extension. The 30-step volatility and ridge 3.74 are retained. PAR: order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound). ARMA supports MI/PACF sparse Hannan–Rissanen lags with direct-horizon regression on observed lags and the current long-AR residual; PCA does not apply. Final inputs are reported.</p><p>Gains depend on the series and horizon; reduction can degrade forecasts. Compare it with None at the same Size and with Auto. Definitions and verified references are in the <a href="/#inputSelectionInfo">Input reduction notes</a>. Retained inputs and parameters are included in JSON, saved settings and commented CSV exports; ignore CSV lines beginning with #.</p></section>
+
+<section id="model-equations"><h2>11. Models: equations and estimation</h2>
+<p>These equations describe the code of version 1.5.1, including its stated adaptations. A source link is not a claim that every tool choice appears in that source.</p>
+<p>Every model forecasts directly: a separate fit for each horizon \(h\) predicts \(y(t+h)\) from values known at \(t\); no forecast is fed back as an input. Persistence references have no fitted coefficients; Holt–Winters uses the closed-form forecast \(L+hB+\text{season}\) from observation-updated states.</p>
+<p><b>Read the notation.</b> \(t\) is the forecast issue index; \(h\ge1\) is the horizon in steps; \(T\) is the declared period; \(y(t)\) is the prepared series unless a reference explicitly uses raw data. A hat marks a forecast. \(N\) counts fit rows, \(n\) counts usable observations of a PAR phase, and \(J\) lists lag identities (lag 1 means the latest observed value). \(\mu\) is a fitted mean, \(s\) a fitted sample standard deviation (fallback 1), and \(i=\sqrt{-1}\). Fit coefficients, profiles and scalings use learning data only; test observations already known at issue time may supply inputs. Preparation is reversed after prediction, then the common clipping/solar rules apply.</p>
+<p><b>Shared ELM construction.</b> \(\mathbf x(t,h)\) contains the fit-standardized lag inputs or PCA components and enabled clock inputs. \(H_{ij}=g(\sum_k x_{ik}W_{jk}+b_j)\), \(W_{jk}\) independently \(\operatorname{uniform}[-1,1]\), \(b_j\) \(\operatorname{uniform}[0,1]\). \(g\) is sigmoid by default, or tanh/ReLU/sine/Gaussian. Random weights and biases are frozen, not optimized. Target \(u=(y-\mu)/s\) is standardized within each fit, except where a transformed/raw target is explicitly stated. No extra output intercept is fitted: the target mean is restored afterwards.</p>
+<p><b>Shared selection.</b> The page compares five random layers by expanding-window temporal validation, optionally \(\{10,50,100,500\}\text{ neurons}\) and Size candidates; it refits the chosen layer/settings on learning data. Each variant always searches its own listed grid. All ELM forecasts are direct, separately fitted per \(h\). Two-pass losses mean one initial ridge fit and ONE subsequent weighted solve, not convergence of the named loss. QR-based weighted least squares solves the indicated residual objective; solve failures in the quadratic path fall back to zero coefficients as coded. Sources: PV_ELM_pred/scripts/elm_common.py and utils.py; engine elmLayer, hidden, variantCtx, runELM.</p>
+<nav aria-label="Model equations">
+<a href="#model-persistence">Persistence</a> · <a href="#model-cyclic">Cyclic persistence</a> · <a href="#model-climatology">Climatology</a> · <a href="#model-cycleclim">Cyclic climatology (mean daily profile)</a> · <a href="#model-cliper">CLIPER</a> · <a href="#model-blendcorr">BLEND (λ from the phase correlation)</a> · <a href="#model-blendls">BLEND (λ by least squares)</a> · <a href="#model-gap">Smart persistence (gap to the mean profile)</a> · <a href="#model-ar">AR (least squares)</a> · <a href="#model-es">Exponential smoothing (ES)</a> · <a href="#model-artu">ARTU (AR with tabulated coefficients)</a> · <a href="#model-holtwinters">Holt-Winters (level, trend, season)</a> · <a href="#model-theta">Theta method</a> · <a href="#model-par">Periodic AR, direct, order by BIC (PAR-BIC)</a> · <a href="#model-arma">ARMA(p, 1), Hannan–Rissanen, direct</a> · <a href="#model-complexar">Complex-valued AR (level + volatility)</a> · <a href="#model-elm">ELM, ridge</a> · <a href="#model-elmols">ELM, least squares (pseudo-inverse)</a> · <a href="#model-elmrr">ELM, robust risk</a> · <a href="#model-elmtik">ELM, anisotropic Tikhonov</a> · <a href="#model-elmen">ELM, elastic net (2-pass)</a> · <a href="#model-elmmae">ELM, MAE loss (2-pass)</a> · <a href="#model-elml3">ELM, L3 loss (2-pass)</a> · <a href="#model-elmlp">ELM, Lp loss (2-pass)</a> · <a href="#model-elmhuber">ELM, Huber loss (2-pass)</a> · <a href="#model-elmm">ELM, M-estimator Welsch (2-pass)</a> · <a href="#model-elmlogmse">ELM, log-MSE</a> · <a href="#model-elmboxcox">ELM, Box-Cox target</a> · <a href="#model-elmglm">ELM, GLM Gamma log-link (2-pass)</a> · <a href="#model-elmcorr">ELM, correlated errors (Corr-ELM)</a>
+</nav>
+<!-- Review source: engine.js:466; NICE reference; engine M.persistence. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-persistence"><h3>Persistence</h3>
+<p class="eq">\[\hat y(t+h)=y(t).\]</p>
+<p><b>Coefficients and estimation.</b> No coefficient is fitted. This reference always uses the unprepared observations.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct, every \(h\).</p>
+<p><b>Source.</b> NICE reference; engine M.persistence. <a href="https://www.cyrilvoyant.com/latest-publications-and-news/nice-forecast-evaluation/">NICE: errors relative to persistence</a>. <!-- Review implementation: engine.js:466. --></p></article>
+<!-- Review source: engine.js:471; cyclostationary-forecasting-matlab; engine cyc/M.cyclic. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-cyclic"><h3>Cyclic persistence</h3>
+<p class="eq">\[\hat y(t+h)=y(c),\qquad c=t+h-T\left\lceil h/T\right\rceil.\]</p>
+<p><b>Coefficients and estimation.</b> \(T\) is the declared period; \(c\) is the latest already observed index with the target phase. No fitted coefficient.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; never reads a future cycle value.</p>
+<p><b>Source.</b> cyclostationary-forecasting-matlab; engine cyc/M.cyclic. <a href="https://www.cyrilvoyant.com/tools/forecast-comparison/">Compare forecasts</a>. <!-- Review implementation: engine.js:471. --></p></article>
+<!-- Review source: engine.js:475; engine M.climatology. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-climatology"><h3>Climatology</h3>
+<p class="eq">\[\hat y(t+h)=\operatorname{mean}_{\text{fit issue times }s} y(s+h).\]</p>
+<p><b>Coefficients and estimation.</b> A single mean fitted on the available learning targets; it is not the mean of the test series. Uses unprepared data.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct constant; intervals are global.</p>
+<p><b>Source.</b> engine M.climatology. <a href="https://www.cyrilvoyant.com/stories/solar-forecast-baseline-deep-learning/">Which baseline must a model beat?</a>. <!-- Review implementation: engine.js:475. --></p></article>
+<!-- Review source: engine.js:479; engine profile/M.cycleclim. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-cycleclim"><h3>Cyclic climatology (mean daily profile)</h3>
+<p class="eq">\[\hat y(t+h)=c[(t+h)\bmod T].\]</p>
+<p><b>Coefficients and estimation.</b> \(c[k]\) is the mean of all available fit-prefix values having phase \(k\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct phase lookup.</p>
+<p><b>Source.</b> engine profile/M.cycleclim. <a href="https://www.cyrilvoyant.com/stories/variability-memory-forecastability/">Which forecast for which signal?</a>. <!-- Review implementation: engine.js:479. --></p></article>
+<!-- Review source: engine.js:483; engine M.cliper; benchmark reference. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-cliper"><h3>CLIPER</h3>
+<p class="eq">\[\hat y(t+h)=\rho_h y(t)+(1-\rho_h)\mu.\]</p>
+<p><b>Coefficients and estimation.</b> \(\rho_h\) is Pearson correlation of aligned fit pairs \(y(s),y(s+h)\); \(\mu\) is the mean of the fit targets. If either pair variance is zero, \(\rho_h=0\). No fitted regression slope.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct shrinkage toward the mean.</p>
+<p><b>Source.</b> engine M.cliper; benchmark reference. <a href="https://www.cyrilvoyant.com/stories/solar-forecast-baseline-deep-learning/">Benchmarks for solar forecasting</a>. <!-- Review implementation: engine.js:483. --></p></article>
+<!-- Review source: engine.js:492; PV_ELM_pred/scripts/blend_correlation.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-blendcorr"><h3>BLEND (λ from the phase correlation)</h3>
+<p class="eq">\[\hat y(t+h)=\lambda_p y(c)+(1-\lambda_p)y(t),\qquad p=t\bmod T.\]</p>
+<p><b>Coefficients and estimation.</b> Per issue phase: \(\lambda_p=\operatorname{clip}[(1+\operatorname{corr}(y(s),y(c)))/2,0,1]\), fitted on the prefix. Fewer than three pairs or near-zero pair variance gives \(\lambda_p=1/2\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; \(\lambda\) multiplies cyclic persistence in THIS variant.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/blend_correlation.py. <a href="https://www.cyrilvoyant.com/tools/forecast-comparison/">BLEND: cyclostationary persistence</a>. <!-- Review implementation: engine.js:492. --></p></article>
+<!-- Review source: engine.js:508; PV_ELM_pred/scripts/blend_optimisation.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-blendls"><h3>BLEND (λ by least squares)</h3>
+<p class="eq">\[\hat y(t+h)=\lambda_k y(t)+(1-\lambda_k)y(c),\qquad k=(t+h)\bmod T.\]</p>
+<p><b>Coefficients and estimation.</b> \(\lambda_k=\operatorname{clip}\left[\frac{\sum(y(c)-y(s+h))(y(c)-y(s))}{\sum(y(c)-y(s))^2},0,1\right]\), per target phase; fewer than three pairs or denominator below \(10^{-12}\) gives \(1/2\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; \(\lambda\) multiplies persistence in THIS variant.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/blend_optimisation.py. <a href="https://www.cyrilvoyant.com/tools/forecast-comparison/">BLEND: cyclostationary persistence</a>. <!-- Review implementation: engine.js:508. --></p></article>
+<!-- Review source: engine.js:523; cyclostationary-forecasting-matlab/predict_P_smart.m. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-gap"><h3>Smart persistence (gap to the mean profile)</h3>
+<p class="eq">\[\hat y(t+h)=y(t)+c[(t+h)\bmod T]-c[t\bmod T].\]</p>
+<p><b>Coefficients and estimation.</b> \(c\) is the fit-prefix mean profile. There is no fitted coefficient beyond that profile.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; FrugalCast substitutes a mean profile for the clear-sky curve in predict_P_smart.m.</p>
+<p><b>Source.</b> cyclostationary-forecasting-matlab/predict_P_smart.m. <a href="https://www.cyrilvoyant.com/stories/variability-memory-forecastability/">Difference to the cycle</a>. <!-- Review implementation: engine.js:523. --></p></article>
+<!-- Review source: engine.js:528; PV_ELM_pred/scripts/dr_ar_ols.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-ar"><h3>AR (least squares)</h3>
+<p class="eq">\[\hat y(t+h)=b_0+\sum_j b_j x_j(t,h).\]</p>
+<p><b>Coefficients and estimation.</b> Minimize \(\sum(y(t+h)-b_0-\mathbf b^{\mathsf T}\mathbf x(t,h))^2\) by rank-aware least squares. \(x\) contains standardized selected lags or PCA components plus enabled clock sine/cosine inputs. Size is fixed or CV-selected.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct fit separately for each \(h\); no forecast reinjection.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_ar_ols.py. <a href="https://www.cyrilvoyant.com/teaching/solar-forecasting-course/">Solar forecasting course: AR models</a>. <!-- Review implementation: engine.js:528. --></p></article>
+<!-- Review source: engine.js:541; Benchmark paper Algorithm 4; engine M.es. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-es"><h3>Exponential smoothing (ES)</h3>
+<p class="eq">\[\hat y(t+h)=\rho_h\sum_{i=0}^{m-1}(1-\rho_h)^i y(t-i)+\mu(1-\rho_h)^m.\]</p>
+<p><b>Coefficients and estimation.</b> \(\mu\) and autocorrelation \(\rho_h\) come from the fit prefix; unavailable past entries use \(\mu\). Window \(m=24\) when fixed; temporal CV searches \(\{10,24,48\}\) when Smoothing is ticked. \(\rho_h\) is not clipped.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct finite weighted sum, not a recursively fed forecast.</p>
+<p><b>Source.</b> Benchmark paper Algorithm 4; engine M.es. <a href="https://www.cyrilvoyant.com/latest-publications-and-news/forecasting-with-less/">Benchmarks for time series forecasting</a>. <!-- Review implementation: engine.js:541. --></p></article>
+<!-- Review source: engine.js:557; ARTU/K_alpha.m; benchmark paper Algorithm 5; engine kalpha/M.artu. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-artu"><h3>ARTU (AR with tabulated coefficients)</h3>
+<p class="eq">\[\hat y(t+h)=(\alpha+K)y(t)-\alpha K y(t-h)+(1+\alpha K-\alpha-K)\mu.\]</p>
+<p><b>Coefficients and estimation.</b> \(\mu,\rho(h),\rho(2h)\) are fitted on the prefix. \(\alpha\) and \(K\) are bilinearly interpolated from K_alpha.m tables on \(-1:0.05:1\), with \(R=0.05\). Missing \(y(t-h)\) uses \(\mu\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; table-based AR coefficients. Clear-sky-dependent bounds/night filtering from the paper are not used; the common solar rule is separate.</p>
+<p><b>Source.</b> ARTU/K_alpha.m; benchmark paper Algorithm 5; engine kalpha/M.artu. <a href="https://www.cyrilvoyant.com/latest-publications-and-news/forecasting-with-less/">Benchmarks for time series forecasting</a>. <!-- Review implementation: engine.js:557. --></p></article>
+<!-- Review source: engine.js:567; cyclostationary-forecasting-matlab/predict_HW.m; engine holtWinters. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-holtwinters"><h3>Holt-Winters (level, trend, season)</h3>
+<p class="eq">\[\begin{aligned}
+L_t&amp;=\alpha(y_t-s_{t-T})+(1-\alpha)(L_{t-1}+B_{t-1}),\\
+B_t&amp;=\beta(L_t-L_{t-1})+(1-\beta)B_{t-1},\\
+s_t&amp;=\gamma(y_t-L_t)+(1-\gamma)s_{t-T},\\
+\hat y(t+h)&amp;=L_t+hB_t+s[\text{target phase}].
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Fixed \((\alpha,\beta,\gamma)=(0.0837,0.4657,0)\); temporal CV grid \(\alpha\in\{0.0837,0.05,0.1,0.2,0.4,0.6\}\), \(\beta\in\{0,0.05,0.2,0.4657\}\), \(\gamma\in\{0,0.05,0.2\}\). Initial \(L\) is first-period mean, \(B\) is the difference of the first two period means divided by \(T\); seasonal offsets are first-period values minus \(L\). Updates exceeding \(|L|&gt;5\max(\text{fit values})\) or \(|B|&gt;|\text{initial }L/T|\) revert to their preceding values.</p>
+<p><b>Forecast strategy and adaptations.</b> Closed-form \(h\)-step forecast from states updated on OBSERVATIONS only. Initialization uses initial \(L\) instead of the zero level read by the original script at its first step.</p>
+<p><b>Source.</b> cyclostationary-forecasting-matlab/predict_HW.m; engine holtWinters. <a href="https://www.cyrilvoyant.com/tools/forecast-comparison/">Compare forecasts</a>. <!-- Review implementation: engine.js:567. --></p></article>
+<!-- Review source: engine.js:597; cyclostationary-forecasting-matlab/predict_Theta.m. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-theta"><h3>Theta method</h3>
+<p class="eq">\[\hat y(t+h)=\theta y(t)+(1-\theta)\operatorname{trend}(t)+c[(t+h)\bmod T].\]</p>
+<p><b>Coefficients and estimation.</b> \(\operatorname{trend}(t)\) is a trailing mean of up to \(T\) observations; \(c\) is the prefix mean per phase of \(y(j)-\operatorname{trend}(j)\). \(\theta=0.6205\) fixed, or \(\theta=\frac{\sum d_t[y(t+h)-\operatorname{trend}(t)-c]}{\sum d_t^2}\), \(d_t=y(t)-\operatorname{trend}(t)\), when Smoothing is ticked (zero denominator retains 0.6205).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct causal adaptation of the script, not future-value trend smoothing.</p>
+<p><b>Source.</b> cyclostationary-forecasting-matlab/predict_Theta.m. <a href="https://www.cyrilvoyant.com/tools/forecast-comparison/">Compare forecasts</a>. <!-- Review implementation: engine.js:597. --></p></article>
+<!-- Review source: engine.js:616; Voyant, De Gooijer &amp; Notton 2018, Eqs.4–6,8,11; engine M.par. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-par"><h3>Periodic AR, direct, order by BIC (PAR-BIC)</h3>
+<p class="eq">\[\begin{aligned}
+\hat y(t+h)&amp;=\sum_{j=1}^{p^{(k,h)}}\varphi_j^{(k,h)}w(t+1-j)+\operatorname{TMY}(t+h),\\
+k&amp;=(t+h)\bmod T;\qquad \operatorname{TMY}=0\text{ unless annual is enabled}.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> \(w = y - \operatorname{TMY}\), the prepared series minus the average-year profile (so \(w = y\) unless annual is enabled). Per target phase and horizon: least squares without intercept on observed lags at issue time \(t\), choose \(p\) minimizing \(\log(\operatorname{RSS}/n)+p\log(n)/n\) (Eq.11). Candidate \(p\le\min(2T,48,\max(1,\lfloor n/4\rfloor))\), \(n=\text{usable phase observations}\) in that fit; this bound is a tool choice. Rank-zero/all-zero phase uses zero coefficients/order 0. Annual mode removes the fitted average-year profile (Eq.6), then restores it.</p>
+<p><b>Forecast strategy and adaptations.</b> DIRECT strategy: one model per phase and horizon, no forecast reinjection. This is a FrugalCast choice; the paper forecasts recursively (Eq.8). At \(h=1\) the target-phase regression and outputs match the previously bounded implementation. Direct fitting does not guarantee bounded forecasts on short or ill-conditioned phase histories. Below 30 complete learning cycles, the page warns: PAR: the learning period covers only \(N\) cycles, so each phase is fitted on about \(N\) values; with so few values the per-phase coefficients can be unstable and forecasts can be far outside the observed range. Check the PAR forecasts before using them. \(N\) is the number of complete learning cycles; the model still runs unchanged.</p>
+<p><b>Source.</b> Voyant, De Gooijer &amp; Notton 2018, Eqs.4–6,8,11; engine M.par. <a href="https://doi.org/10.1016/j.solener.2018.08.076">Voyant, De Gooijer and Notton (2018), Solar Energy 174</a>. <!-- Review implementation: engine.js:616. --></p></article>
+<!-- Review source: engine.js:673; Brockwell &amp; Davis 2016 §§1.5.2,5.1.4 for decomposition/HR; direct adaptation explicitly FrugalCast. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-arma"><h3>ARMA(p, 1), Hannan–Rissanen, direct</h3>
+<p class="eq">\[\begin{aligned}
+\hat w(t+h)&amp;=\sum_{j\in J}\varphi_j^{(h)}w(t+1-j)+\theta^{(h)}z(t),\\
+\hat y(t+h)&amp;=\hat w(t+h)+c[(t+h)\bmod T].
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> \(w=y-c\) with \(c\) the fit-prefix phase mean (single mean without a period). Stage 1: long Yule–Walker AR \(m=\max(20,\max(J)+1)\), normalized prefix autocorrelations; \(z(t)=w(t)-\sum_k a_k w(t-k)\), initialized to zero before \(m\). Stage 2: least squares of \(w(t+h)\) on observed lags \(J\) and \(z(t)\), \(t=m,\ldots,\text{end}-h\). \(J\) is fixed/Auto-CV contiguous lags or MI/PACF lags; PCA excluded. \(\theta\) is the raw regression coefficient, with NO reciprocal mapping.</p>
+<p><b>Forecast strategy and adaptations.</b> DIRECT HR-inspired FrugalCast extension; not classical recursive ARMA. \(h=1\) also changes because \(z(t)\) replaces recalculated innovations and \(\theta\) is no longer inverted. The legacy moments estimator is retired: old moments jobs are mapped to HR direct with a migration note.</p>
+<p><b>Source.</b> Brockwell &amp; Davis 2016 §§1.5.2,5.1.4 for decomposition/HR; direct adaptation explicitly FrugalCast. <a href="https://www.cyrilvoyant.com/teaching/solar-forecasting-course/">Solar forecasting course: ARMA models</a>. <!-- Review implementation: engine.js:673. --></p></article>
+<!-- Review source: engine.js:713; Voyant et al.2022, J.Renew.Sustain.Energy 14,066502; engine M.complexar/fitReducedComplex. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-complexar"><h3>Complex-valued AR (level + volatility)</h3>
+<p class="eq">\[\begin{aligned}
+z_t&amp;=y_t/s+i\sigma_t,\\
+\hat{\mathbf c}&amp;=(\mathbf Z^{\mathrm H}\mathbf Z+3.74I)^{-1}\mathbf Z^{\mathrm H}\mathbf z_{\mathrm{target}},\\
+\hat y(t+h)&amp;=s\operatorname{Re}(\hat{\mathbf c}^{\mathsf T}\mathbf z_{\mathrm{lags}}(t)).
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> \(s\) is fit-prefix sample SD (fallback 1); \(\sigma_t\) is sample SD of up to 30 successive changes \(\Delta(y/s)\). Six consecutive complex lags in the original branch. The interval scale is \(s\max\left(|\operatorname{Im}(\hat{\mathbf c}^{\mathsf T}\mathbf z_{\mathrm{lags}})|,\;0.05\operatorname{mean}(\sigma)\text{ with fallback 1 inside the mean factor}\right)\). MI/PACF lag subsets and real-part PCA are FrugalCast extensions; PCA centers the real target with a learning mean that is restored afterwards.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct complex fit for each \(h\); common out-of-fold interval calibration replaces the article-specific multiplier; prepared series replaces clear-sky index. Imaginary volatility inputs are not centered by PCA.</p>
+<p><b>Source.</b> Voyant et al.2022, J.Renew.Sustain.Energy 14,066502; engine M.complexar/fitReducedComplex. <a href="https://www.cyrilvoyant.com/complex-valued-forecasting/">Forecasting with complex numbers</a>. <!-- Review implementation: engine.js:713. --></p></article>
+<!-- Review source: engine.js:939; PV_ELM_pred/scripts/dr_elm_ridge.py; engine elmBeta/elmGCV. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elm"><h3>ELM, ridge</h3>
+<p class="eq">\[\boldsymbol\beta=(\mathbf H^{\mathsf T}\mathbf H+\lambda I)^{-1}\mathbf H^{\mathsf T}\mathbf u;\qquad \hat y=\mu+s\mathbf H(t)\boldsymbol\beta.\]</p>
+<p><b>Coefficients and estimation.</b> \(u=(\text{target}-\mu)/s\). Fixed \(\lambda=10^{-6}\) in the page; with GCV, \(\lambda\) minimizes \(N\|\mathbf u-\mathbf H\boldsymbol\beta_\lambda\|^2/(N-\operatorname{tr}A_\lambda)^2\) over \(10^k,\ k=-8,\ldots,6\) in 0.02 steps; \(A_\lambda=\mathbf H(\mathbf H^{\mathsf T}\mathbf H+\lambda I)^{-1}\mathbf H^{\mathsf T}\). This finite grid is a tool choice.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; common hidden-layer/CV procedure. FrugalCast choice: the reference script searches \(\lambda\in\{1,10,25\}\) by temporal validation; the page uses \(\lambda=10^{-6}\) or GCV.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_ridge.py; engine elmBeta/elmGCV. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:939. --></p></article>
+<!-- Review source: engine.js:942; PV_ELM_pred/scripts/dr_elm_ols.py; engine fitHiddenModel. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmols"><h3>ELM, least squares (pseudo-inverse)</h3>
+<p class="eq">\[\boldsymbol\beta=\operatorname{argmin}_{\boldsymbol\beta}\|\mathbf u-\mathbf H\boldsymbol\beta\|^2;\qquad \hat y=\mu+s\mathbf H(t)\boldsymbol\beta.\]</p>
+<p><b>Coefficients and estimation.</b> Rank-aware unpenalized least squares (pseudo-inverse intent, actual QR-based solver), standardized target. No ridge parameter is searched.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; common hidden-layer/CV procedure.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_ols.py; engine fitHiddenModel. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:942. --></p></article>
+<!-- Review source: engine.js:958; PV_ELM_pred/scripts/dr_elm_robust_risk.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmrr"><h3>ELM, robust risk</h3>
+<p class="eq">\[\begin{aligned}
+\boldsymbol\beta&amp;=(\mathbf H^{\mathsf T}\mathbf H+\varepsilon^2I)^{-1}\mathbf H^{\mathsf T}\mathbf u\quad(\varepsilon&gt;0);\\
+\varepsilon&amp;=0\text{ uses unpenalized least squares}.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Minimizes \(\|\mathbf u-\mathbf H\boldsymbol\beta\|^2+\varepsilon^2\|\boldsymbol\beta\|^2\) in the implemented robust-risk variant. Temporal CV \(\varepsilon\in\{0.01,0.1,0,\sqrt{10},5,10\}\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; do not interpret \(\varepsilon\) as an interval coverage parameter.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_robust_risk.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:958. --></p></article>
+<!-- Review source: engine.js:960; PV_ELM_pred/scripts/dr_elm_tikhonov.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmtik"><h3>ELM, anisotropic Tikhonov</h3>
+<p class="eq">\[\boldsymbol\beta=\left[\mathbf H^{\mathsf T}\mathbf H+\lambda\operatorname{diag}\left(\operatorname{diag}(\mathbf H^{\mathsf T}\mathbf H)/N\right)\right]^{-1}\mathbf H^{\mathsf T}\mathbf u.\]</p>
+<p><b>Coefficients and estimation.</b> Quadratic loss plus an anisotropic quadratic penalty, scaled by each neuron energy and fit size \(N\). Temporal CV \(\lambda\in\{10,25\}\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; a single linear solve.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_tikhonov.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:960. --></p></article>
+<!-- Review source: engine.js:962; PV_ELM_pred/scripts/dr_elm_elastic_net.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmen"><h3>ELM, elastic net (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+\boldsymbol\beta_0&amp;=(\mathbf H^{\mathsf T}\mathbf H+\lambda_2 I)^{-1}\mathbf H^{\mathsf T}\mathbf u,\\
+\boldsymbol\beta&amp;=\left[\mathbf H^{\mathsf T}\mathbf H+\operatorname{diag}\left(\lambda_2+\frac{\lambda_1}{|\beta_{0j}|+10^{-6}}\right)\right]^{-1}\mathbf H^{\mathsf T}\mathbf u.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Two-pass quadratic approximation to sparse elastic-net fitting, NOT a fully converged nonsmooth elastic-net optimum. Temporal CV \(\lambda_1\in\{1,10\},\ \lambda_2\in\{10,25\}\).</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; exactly two solves, not iterative convergence.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_elastic_net.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:962. --></p></article>
+<!-- Review source: engine.js:964; PV_ELM_pred/scripts/dr_elm_mae.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmmae"><h3>ELM, MAE loss (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+\boldsymbol\beta_0&amp;=\operatorname{ridge}(\mathbf u,\lambda),\qquad \mathbf r=\mathbf u-\mathbf H\boldsymbol\beta_0,\\
+D_{ii}&amp;=1/\sqrt{r_i^2+\delta^2},\\
+\boldsymbol\beta_1&amp;=\operatorname{argmin}_{\boldsymbol\beta}\sum_i D_{ii}(u_i-\mathbf H_i\boldsymbol\beta)^2.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> One reweighting step for smoothed absolute loss (\(\rho(r)=\sqrt{r^2+\delta^2}\), up to a constant factor). \(\lambda\in\{10,25\}\), \(\delta\in\{0.05,0.1,0.5\}\) by temporal CV. Pass 2 has NO ridge term.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; two passes, not a converged MAE minimizer.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_mae.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:964. --></p></article>
+<!-- Review source: engine.js:966; PV_ELM_pred/scripts/dr_elm_l3.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elml3"><h3>ELM, L3 loss (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+\boldsymbol\beta_0&amp;=\operatorname{ridge}(\mathbf u,\lambda),\qquad \mathbf r=\mathbf u-\mathbf H\boldsymbol\beta_0,\\
+D_{ii}&amp;=\sqrt{r_i^2+\delta^2},\\
+\boldsymbol\beta_1&amp;=\operatorname{argmin}_{\boldsymbol\beta}\sum_i D_{ii}(u_i-\mathbf H_i\boldsymbol\beta)^2.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> One reweighting step for smoothed cubic loss (\(\rho(r)=(r^2+\delta^2)^{3/2}/3\)). \(\lambda\in\{10,25\}\), \(\delta\in\{0.05,0.1,0.5\}\) by temporal CV. Pass 2 unpenalized.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; two passes only.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_l3.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:966. --></p></article>
+<!-- Review source: engine.js:968; PV_ELM_pred/scripts/dr_elm_lp.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmlp"><h3>ELM, Lp loss (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+\boldsymbol\beta_0&amp;=\operatorname{ridge}(\mathbf u,\lambda),\qquad \mathbf r=\mathbf u-\mathbf H\boldsymbol\beta_0,\\
+D_{ii}&amp;=\max(|r_i|,10^{-6})^{p-2},\\
+\boldsymbol\beta_1&amp;=\operatorname{argmin}_{\boldsymbol\beta}\sum_i D_{ii}(u_i-\mathbf H_i\boldsymbol\beta)^2.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> One Lp-inspired reweighting, with near-zero residual floor. Temporal CV \(\lambda\in\{10,25\}\), \(p\in\{1.25,1.5,1.75\}\); pass 2 unpenalized.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; not an iterated exact Lp optimum.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_lp.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:968. --></p></article>
+<!-- Review source: engine.js:970; PV_ELM_pred/scripts/dr_elm_huber.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmhuber"><h3>ELM, Huber loss (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+\delta&amp;=\max(1.345\operatorname{sMAD}(\mathbf r),10^{-6}),\\
+D_{ii}&amp;=\begin{cases}1&amp;\text{if }|r_i|\le\delta,\\ \delta/\max(|r_i|,10^{-6})&amp;\text{otherwise},\end{cases}\\
+\boldsymbol\beta_1&amp;=\operatorname{weightedLS}(\mathbf u,\mathbf D).
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> \(\boldsymbol\beta_0=\operatorname{ridge}(\mathbf u,\lambda),\ \mathbf r=\mathbf u-\mathbf H\boldsymbol\beta_0\); Huber quadratic/absolute loss motivates the weights. \(\operatorname{sMAD}=\operatorname{median}|r-\operatorname{median}(r)|/0.6745\). \(\lambda\in\{10,25\}\) by temporal CV; pass 2 unpenalized.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; one reweighting after the initial ridge solve.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_huber.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:970. --></p></article>
+<!-- Review source: engine.js:972; PV_ELM_pred/scripts/dr_elm_m_estimator.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmm"><h3>ELM, M-estimator Welsch (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+c&amp;=\max(2.985\operatorname{sMAD}(\mathbf r),10^{-6}),\\
+D_{ii}&amp;=\exp[-(r_i/c)^2],\\
+\boldsymbol\beta_1&amp;=\operatorname{weightedLS}(\mathbf u,\mathbf D).
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> \(\boldsymbol\beta_0=\operatorname{ridge}(\mathbf u,\lambda),\ \mathbf r=\mathbf u-\mathbf H\boldsymbol\beta_0\); Welsch loss \(\rho(r)=(c^2/2)(1-\exp[-(r/c)^2])\) motivates the weights. sMAD uses the 0.6745 scaling above; \(\lambda\in\{10,25\}\); pass 2 unpenalized.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; two passes only, not a converged robust M fit.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_m_estimator.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:972. --></p></article>
+<!-- Review source: engine.js:974; PV_ELM_pred/scripts/dr_elm_log_mse.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmlogmse"><h3>ELM, log-MSE</h3>
+<p class="eq">\[\begin{aligned}
+v&amp;=\log(y+c),\qquad \boldsymbol\beta=\operatorname{ridge}((\mathbf v-\mu_v)/s_v,25),\\
+\hat y&amp;=\max\left(0,\exp[\min(s_v\mathbf H(t)\boldsymbol\beta+\mu_v,20)]-c\right).
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Squared error in standardized log-target space with ridge. Temporal CV \(c\in\{0.1,1,10,100\}\); \(\lambda=25\) fixed grid value. Exponent cap 20 and nonnegative output are explicit implementation bounds. Requires nonnegative prepared data.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct transformed-target forecast; not a bias-corrected conditional mean.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_log_mse.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:974. --></p></article>
+<!-- Review source: engine.js:977; PV_ELM_pred/scripts/dr_elm_box_cox.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmboxcox"><h3>ELM, Box-Cox target</h3>
+<p class="eq">\[\begin{aligned}
+v&amp;=\operatorname{BC}_l(y+1),\quad \operatorname{BC}_0(x)=\log x,\quad \operatorname{BC}_l(x)=(x^l-1)/l,\\
+\boldsymbol\beta&amp;=\operatorname{ridge}((\mathbf v-\mu_v)/s_v,25),\\
+\hat y&amp;=\max\left(0,\operatorname{BC}_l^{-1}(s_v\mathbf H(t)\boldsymbol\beta+\mu_v)-1\right).
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Temporal CV \(l\in\{0,0.25,0.5,0.75,1\}\); \(\lambda=25\) fixed. For \(l\ne0\) the inverse uses \(\max(1+lv,10^{-12})^{1/l}\). Nonnegative prepared data required; these domain/output clamps are in the code.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct transformed-target forecast.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_box_cox.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:977. --></p></article>
+<!-- Review source: engine.js:981; PV_ELM_pred/scripts/dr_elm_glm.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmglm"><h3>ELM, GLM Gamma log-link (2-pass)</h3>
+<p class="eq">\[\begin{aligned}
+\boldsymbol\beta_0&amp;=\operatorname{ridge}(\mathbf y,25),\quad \mu_i=\max(\mathbf H_i\boldsymbol\beta_0,10^{-3}),\\
+v_i&amp;=\log\mu_i+(y_i+c-\mu_i)/\mu_i,\qquad D_{ii}=\mu_i^2,\\
+\boldsymbol\beta_1&amp;=(\mathbf H^{\mathsf T}\mathbf D\mathbf H+25I)^{-1}\mathbf H^{\mathsf T}\mathbf D\mathbf v,\\
+\hat y&amp;=\max\left(0,\exp[\min(\mathbf H(t)\boldsymbol\beta_1,20)]-c\right).
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Exactly one weighted working-response update after ridge initialization on RAW target \(y\). Temporal CV \(c\in\{0.1,1,10,100\}\), \(\lambda=25\) fixed. The implemented \(\mu^2\) weighting is stated as coded; do not substitute another textbook Gamma-IRLS weight or claim likelihood convergence.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct; two-pass Gamma-log-link-labelled reference-script procedure.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_glm.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:981. --></p></article>
+<!-- Review source: engine.js:986; PV_ELM_pred/scripts/dr_elm_corr.py. Shared helpers: rowMaker, preparedContext, runAR/runSimple/runELM. -->
+<article id="model-elmcorr"><h3>ELM, correlated errors (Corr-ELM)</h3>
+<p class="eq">\[\begin{aligned}
+C_{ij}&amp;=\begin{cases}\exp(-|i-j|/\tau)&amp;\text{if }|i-j|\le\lceil5\tau\rceil,\\0&amp;\text{otherwise},\end{cases}\\
+\boldsymbol\beta&amp;=(\mathbf H^{\mathsf T}\mathbf C\mathbf H+\sigma^2 I)^{-1}\mathbf H^{\mathsf T}\mathbf C\mathbf u,\\
+\hat y&amp;=\mu+s\mathbf H(t)\boldsymbol\beta.
+\end{aligned}\]</p>
+<p><b>Coefficients and estimation.</b> Diagonal \(C_{ii}=1\). Temporal CV \(\tau\in\{1,4,12\}\) steps, \(\sigma^2\in\{10,25\}\). \(C\) is the banded weighting matrix actually used, NOT \(\mathbf C^{-1}\); no positive-definiteness or exact GLS optimality claim is made.</p>
+<p><b>Forecast strategy and adaptations.</b> Direct correlation-weighted solve; reference half-hour \(\tau\) values converted to step counts.</p>
+<p><b>Source.</b> PV_ELM_pred/scripts/dr_elm_corr.py. <a href="https://www.cyrilvoyant.com/tools/extreme-learning-machine/">Understanding the ELM</a>. <!-- Review implementation: engine.js:986. --></p></article>
+</section>
+
+<section id="par-order-bound"><h2>12. Periodic AR: a sample-size bound</h2><p>PAR selects an order separately for each phase by the BIC of Eq. (11) in Voyant, De Gooijer and Notton (2018); least-squares fitting remains, but a separate direct fit is used for each horizon (FrugalCast extension of the paper, whose Eq.8 is recursive). In each fit, candidate orders are bounded by min(2T, 48, max(1, floor(n/4))), where n is the number of usable learning observations for that phase. All-zero phases retain zero coefficients.</p><p>This is a conservative tool bound to avoid nearly interpolating fits on short phase histories, not a bound prescribed by the PAR paper. The n/4 rule is inspired by the sample-size caution of Box, Jenkins and Reinsel, <i>Time Series Analysis: Forecasting and Control</i>, fourth edition (2008), <a href="https://doi.org/10.1002/9781118619193">DOI</a>; its exact application to PAR here is FrugalCast's implementation choice. It reduces one source of instability, without guaranteeing bounded forecasts for every series. The interface summarizes the orders; full phase-specific inputs remain in JSON, saved results and commented CSV.</p></section>
+
+<section id="plot-diagnostic-tests"><h2>13. Tests under the diagnostic plots</h2>
+<p>All three diagnostics use the same scored targets as the metrics, including the selected daytime mask. The scatter reports squared Pearson correlation r²; the table reports R² = 1 − SSE/SST, which also penalizes bias. The reference has the highest r². Williams' dependent-correlation test compares its signed Pearson correlation with each other model, using their correlation with each other and n − 3 degrees of freedom; it is not a direct test of equality of r².</p>
+<p>The PIT diagnostic compares the ten histogram bin masses with a uniform histogram using Pearson's chi-square statistic (9 degrees of freedom). Non-randomized PIT can assign fractional masses; this is an approximate diagnostic rather than an exact multinomial test, especially with few scored targets. Jarque–Bera tests the forecast errors using their sample skewness and excess kurtosis, with a chi-square approximation at 2 degrees of freedom.</p>
+<p>Bold means p &lt; 0.05 for differences in correlation and for PIT non-uniformity; for Jarque–Bera it means p ≥ 0.05, so normality is not rejected. A constant series, degenerate correlations or insufficient samples are explicitly unavailable, never reported as a successful test. Errors are autocorrelated; p-values are indicative and can overstate significance. Multiple comparisons are not corrected.</p>
+<ol><li>Williams (1959), <a href="https://doi.org/10.1111/j.2517-6161.1959.tb00346.x">The Comparison of Regression Variables</a>, <i>Journal of the Royal Statistical Society: Series B</i> 21, 396–399.</li><li>Steiger (1980), <a href="https://doi.org/10.1037/0033-2909.87.2.245">Tests for comparing elements of a correlation matrix</a>, <i>Psychological Bulletin</i> 87, 245–251.</li><li>Jarque and Bera (1987), <a href="https://doi.org/10.2307/1403192">A Test for Normality of Observations and Regression Residuals</a>.</li><li>Pearson (1900), <a href="https://doi.org/10.1080/14786440009463897">On the criterion that a given system of deviations from the probable… can be reasonably supposed to have arisen from random sampling</a>.</li></ol></section>
 
 <h2 id="limits">Known limits</h2>
 <ul>
@@ -128,6 +389,7 @@
 <p>Every version is archived on Zenodo; the DOI <a href="https://doi.org/10.5281/zenodo.24197717">10.5281/zenodo.24197717</a> always resolves to the latest one. Results change between versions when the protocol changes; the engine SHA-256 in each export says which version made them.</p>
 <table>
 <tr><th>Version</th><th>Date</th><th>Changes that affect the numbers</th></tr>
+<tr><td>1.5.1</td><td>2026-12-01</td><td>Every model now forecasts directly (no forecast fed back as an input): ARMA(p, 1) and PAR are fitted separately for each horizon. PAR candidate order capped by the usable per-phase sample count n/4, with a warning below 30 learning cycles; the legacy ARMA moments estimator is retired. New section <a href="#model-equations">Models: equations and estimation</a>. New Data distributions panel under Before modelling, collapsed by default and drawn before any model is run on the prepared values (as the models see them) (learning values and values to forecast, kernel density, mean, standard deviation, skewness, kurtosis). Compact order and input summaries; sun-position field checks and saving of incomplete settings corrected; the "Try it with the example" button is removed (the example menu under the two series does the same).</td></tr>
 <tr><td>1.5.0</td><td>2026-11-30</td><td>Unified Inputs, MI/PACF on prepared learning data, rounded retained counts, component-count PCA, complex AR reduction, descriptive parameter metadata, diagnostic plot tests and commented CSV.</td></tr>
 <tr><td>1.4.1</td><td>2026-11-26</td><td>Solar series: the global calibration group of the intervals keeps only daytime errors (night zeros narrowed it). Mean daytime PICP over rolling test windows (GTI, PV Alice Springs, 80 % asked): 0.68–0.79 → 0.81–0.86 for GTI, 0.49–0.52 → 0.71–0.76 for PV at one step. Non-solar series unchanged. Wilcoxon test at horizon h on one target every h steps (errors that do not overlap; before, p-values were far too small at long horizons), exact p-value below 20 pairs.</td></tr>
 <tr><td>1.4.0</td><td>2026-11</td><td>Night from the sun position for solar series (causal), or no night rule; scored daytime = sun above 5° in that mode. Wilcoxon test between models. Series to forecast taken later (for instance one year after): the first forecasts wait for a whole input window inside it; its clock is counted from its own first value. Two questions, read from the dates or confirmed by the user: same day of the year, same hour of the day. The day of the week is not used; the last learning values that do not fill a whole period are left out. Not the same hour: no period (no clock inputs, no cyclic model). Otherwise, only the matching sine/cosine inputs are kept. Provenance (SHA-256) in the JSON export. Default fixed values: 50 hidden neurons (was 500, too slow) and 1/4 of a period of inputs. Alice Springs example cut into 12 days to learn and 5 to forecast. Results of the “observed zeros” mode are unchanged.</td></tr>
@@ -136,13 +398,7 @@
 <tr><td>1.1.0</td><td>2026-11-25</td><td>Larger input grid (up to two periods, 500 at most); data check with optional dates; 30 ELM draws; new examples.</td></tr>
 <tr><td>1.0.0</td><td>2026-11-13</td><td>First version: 30 frugal models with prediction intervals, in the browser.</td></tr>
 </table>
-<section id="input-reduction"><h2>Input reduction</h2><p>The Inputs block selects a fixed fraction of a period, or Auto (temporal CV), and one reduction: None, MI, PACF or PCA. With reduction, Auto uses the largest candidate window. Keep p % retains max(1, round(p × M / 100)) lags or components, halves rounded up. None preserves the original models.</p><p>MI is discrete histogram mutual information (base 2, Sturges bins); PACF ranks absolute direct-horizon partial correlations after removing more recent lags. They are computed once per horizon on the prepared learning series only; no test values enter ranking. Shared supervised ranking can make internal validation optimistic. The final test remains separate.</p><p>PCA is fitted within each training fold on standardized lag inputs. The percentage now controls the number of components, not a target variance share; explained variance is reported. For complex AR, the basis is fitted on centered/scaled real level lags only; volatility is divided by the same scales without centering, then projected with the same basis. The level target is centered with the learning mean and this mean is added back. This is a FrugalCast extension. The 30-step volatility and ridge 3.74 are retained. PAR keeps its BIC inputs. ARMA supports MI/PACF sparse Hannan–Rissanen lags with unchanged recursive MA(1); PCA does not apply. Final inputs are reported.</p><p>Gains depend on the series and horizon; reduction can degrade forecasts. Compare it with None at the same Size and with Auto. Definitions and verified references are in the <a href="/#inputSelectionInfo">Input reduction notes</a>. Retained inputs and parameters are included in JSON, saved settings and commented CSV exports; ignore CSV lines beginning with #.</p></section>
 <p><a class="back" href="./">← Back to the benchmark</a></p>
-<section id="plot-diagnostic-tests"><h2>Tests under the diagnostic plots</h2>
-<p>All three diagnostics use the same scored targets as the metrics, including the selected daytime mask. The scatter reports squared Pearson correlation r²; the table reports R² = 1 − SSE/SST, which also penalizes bias. The reference has the highest r². Williams' dependent-correlation test compares its signed Pearson correlation with each other model, using their correlation with each other and n − 3 degrees of freedom; it is not a direct test of equality of r².</p>
-<p>The PIT diagnostic compares the ten histogram bin masses with a uniform histogram using Pearson's chi-square statistic (9 degrees of freedom). Non-randomized PIT can assign fractional masses; this is an approximate diagnostic rather than an exact multinomial test, especially with few scored targets. Jarque–Bera tests the forecast errors using their sample skewness and excess kurtosis, with a chi-square approximation at 2 degrees of freedom.</p>
-<p>Bold means p &lt; 0.05 for differences in correlation and for PIT non-uniformity; for Jarque–Bera it means p ≥ 0.05, so normality is not rejected. A constant series, degenerate correlations or insufficient samples are explicitly unavailable, never reported as a successful test. Errors are autocorrelated; p-values are indicative and can overstate significance. Multiple comparisons are not corrected.</p>
-<ol><li>Williams (1959), <a href="https://doi.org/10.1111/j.2517-6161.1959.tb00346.x">The Comparison of Regression Variables</a>, <i>Journal of the Royal Statistical Society: Series B</i> 21, 396–399.</li><li>Steiger (1980), <a href="https://doi.org/10.1037/0033-2909.87.2.245">Tests for comparing elements of a correlation matrix</a>, <i>Psychological Bulletin</i> 87, 245–251.</li><li>Jarque and Bera (1987), <a href="https://doi.org/10.2307/1403192">A Test for Normality of Observations and Regression Residuals</a>.</li><li>Pearson (1900), <a href="https://doi.org/10.1080/14786440009463897">On the criterion that a given system of deviations from the probable… can be reasonably supposed to have arisen from random sampling</a>.</li></ol></section>
 </main>
 </body>
 </html>

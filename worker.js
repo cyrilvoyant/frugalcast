@@ -1,6 +1,6 @@
 /* The page starts one coordinator. That worker can run at most four independent
    model workers. Serial fallback uses exactly the same engine and result schema. */
-importScripts('kalpha.js?v=1.5.0', 'filters.js?v=1.5.0', 'engine.js?v=1.5.0');
+importScripts('kalpha.js?v=1.5.1', 'filters.js?v=1.5.1', 'engine.js?v=1.5.1');
 
 function run(job) {
   let last = 0; const finalInputs = new Map();
@@ -25,6 +25,10 @@ function run(job) {
 function merge(results) {
   const out = results[0];
   out.skipped = results.flatMap(result => result.skipped);
+  const warnings=results.flatMap(result=>result.modelWarnings||[]);
+  if(warnings.length)out.modelWarnings=[...new Map(warnings.map(w=>[w.model+':'+w.code,w])).values()];
+  const migrations=results.flatMap(result=>result.migrationNotes||[]);
+  if(migrations.length)out.migrationNotes=[...new Set(migrations)];
   for (const [i, horizon] of out.horizons.entries()) {
     horizon.models = Object.assign({}, ...results.map(result => result.horizons[i].models));
   }
@@ -69,7 +73,7 @@ function parallel(job, limit) {
     worker.postMessage({ singleModel: true, job: { ...job, models: [tasks[index]] } });
   };
   try {
-    for (let i = 0; i < limit; i++) slots.push(new Worker('worker.js?v=1.5.0'));
+    for (let i = 0; i < limit; i++) slots.push(new Worker('worker.js?v=1.5.1'));
   } catch (_) {
     close();
     run(job);

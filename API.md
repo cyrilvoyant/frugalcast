@@ -172,8 +172,23 @@ Downloaded forecast CSV starts with comment lines beginning `#` containing versi
 Plot diagnostics use scored targets only: squared Pearson correlation with Williams comparisons of signed correlations; chi-square approximate uniformity diagnostic on PIT bin masses; Jarque–Bera on forecast errors. Autocorrelation, small samples and multiple comparisons limit p-value interpretation. See `/protocol`.
 
 
-### ARMA reduction in1.5.0
+### ARMA reduction in 1.5.0
 
-MI/PACF choose a subset of lags in Hannan–Rissanen stage2, plus the lagged innovation. Stage1 retains the long Yule–Walker AR with m=max(20,largest retained lag+1). Missing lag coefficients are zero in the unchanged recursive MA(1) forecast. PCA does not apply to ARMA; it retains its original fixed/Auto input rule. The optional moments estimator does not accept MI/PACF and reports an explicit error. None preserves the reference estimator.
+ARMA defaults to a direct-horizon HR-inspired extension: stage1 retains the long Yule–Walker AR with m=max(20,largest lag+1), and stage2 regresses w(t+h) on observed lags and its current residual z(t). MI/PACF select a lag subset; PCA does not apply. There is no forecast reinjection, no recalculated-innovation recursion and no reciprocal mapping of theta. Outputs can change even at h=1 and with Reduction=None. Saved engine states expose strategy=direct-hr, horizon, longAR, hrOrder and the raw theta coefficient. The legacy moments estimator is retired in 1.5.1: old moments jobs use HR direct and receive a migration note. A future local-kit predictor must support this new state strategy before loading these states. See /protocol#model-arma.
 
 For complex-AR PCA, the real target is centered by the fit's learning-series mean and that mean is restored; imaginary target/volatility remain uncentered. Individual lag columns retain their own training-column means for PCA standardization.
+
+
+### PAR order selection (1.5.1)
+
+PAR: order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound). The model still uses contiguous lags; MI/PACF/PCA do not apply to PAR. This tool bound can change results from 1.5.0 at identical settings. Full phase-specific orders and lags remain in result JSON, saved retainedInputs and commented CSV; the interface shows their range and median. All-zero phases have order 0 and an empty lag list.
+
+
+### Direct forecasts (1.5.1)
+
+Every model forecasts directly: a separate fit for each horizon h predicts y(t+h) from values known at t; no forecast is fed back as an input. Holt–Winters uses L+hB+season from observation-updated states. PAR uses direct per-target-phase regressions instead of the recursive Eq.8 of the article; its h1 results match the previously bounded model. ARMA uses the direct HR-inspired extension and can change also at h1. Old armaMethod=moments jobs migrate to HR direct with the note: moments retired in 1.5.1, HR direct used. Prospective local-kit adapters must support direct-par/direct-hr states before importing states from this version; the existing recursive adapter is not compatible.
+
+
+### Informational model warnings (1.5.1)
+
+When PAR is selected and floor(learning length / T) < 30, the page displays a short-history warning without refusing, clipping or changing the forecast. Saved jobs and result JSON include `modelWarnings` records (`model`, `code`, `cycles`, `message`); model input metadata in JSON/Save/commented CSV also carries its applicable warnings. Saved warnings are informational: the page recomputes them from the current series, selected models and period, rather than trusting an imported warning. At 30 complete cycles or more, this particular warning is absent; that is not a guarantee of stable or accurate forecasts.

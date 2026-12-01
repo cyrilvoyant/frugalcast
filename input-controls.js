@@ -20,7 +20,7 @@
  }
  function csvPreamble(settings,byModel){
   const clean=v=>String(v??'').replace(/[\r\n]/g,' '),selection=settings.inputSelection||{method:'none'};
-  return ['# FrugalCast 1.5.0',`# reduction=${clean(selection.method)}, keep=${clean(selection.keep)}%, size=${clean(settings.inputSize)}, prepared=${clean(settings.prep||'none')}, rankedOn=prepared learning series`,...Object.entries(byModel).map(([id,inputs])=>'# '+clean(id)+': '+JSON.stringify(inputs))].join('\n')+'\n';
+  return ['# FrugalCast 1.5.1',`# reduction=${clean(selection.method)}, keep=${clean(selection.keep)}%, size=${clean(settings.inputSize)}, prepared=${clean(settings.prep||'none')}, rankedOn=prepared learning series`,...Object.entries(byModel).map(([id,inputs])=>'# '+clean(id)+': '+JSON.stringify(inputs))].join('\n')+'\n';
  }
  const api={normalize,csvPreamble};if(typeof module==='object'&&module.exports)module.exports=api;else root.FrugalCastInputs=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
