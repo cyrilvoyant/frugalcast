@@ -1,4 +1,4 @@
-# Tests of FrugalCast 1.6.1
+# Tests of FrugalCast 1.7.0
 
 Run from the root of this repository (Node.js 22 or later; Python 3 with NumPy for the last step).
 

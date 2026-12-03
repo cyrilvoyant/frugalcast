@@ -485,7 +485,7 @@
   $('weekly').addEventListener('change', syncPeriod); $('annual').addEventListener('change', syncPeriod);
   $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; syncPeriod(); syncGap(); });
 
-  const EXAMPLES = { ghi: ['example-ghi.js?v=1.6.1', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.6.1', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.6.1', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.6.1', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.6.1', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.6.1', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.6.1', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
+  const EXAMPLES = { ghi: ['example-ghi.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.7.0', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
   const markSun = () => { const sun = $('solar').checked && $('solNight').value === 'sun'; for (const id of ['solLat', 'solLon', 'solStart']) $(id).classList.toggle('need', sun && !$(id).value.trim()); };
   const syncSolar = () => { markSun(); $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
   $('dataViz').addEventListener('toggle', drawDataViz); $('solar').addEventListener('change', drawDataViz); document.querySelectorAll('input[name=prep]').forEach(r => r.addEventListener('change', drawDataViz)); $('T').addEventListener('input', drawDataViz); $('T').addEventListener('change', drawDataViz); $('gap').addEventListener('change', drawDataViz);
@@ -579,7 +579,7 @@
     job = nj; result = null; ran = API.snapshot(); $('results').classList.add('hidden'); $('kpis').innerHTML = ''; $('err').classList.remove('on'); // nothing from the previous run stays on screen
     $('go').disabled = true; $('stop').disabled = false; $('barfill').style.width = '0';
     $('status').textContent = 'Starting…'; t0 = performance.now();
-    try { worker = new Worker('worker.js?v=1.6.1'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
+    try { worker = new Worker('worker.js?v=1.7.0'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'progress') { $('barfill').style.width = (100 * m.f).toFixed(1) + '%'; $('status').textContent = `${Math.round(100 * m.f)} % · ${m.text}`; }
@@ -864,7 +864,7 @@
   }
   const CAP = {
     data: 'Distribution of the learning values (blue) and of the values to forecast (pink), smoothed by a Gaussian kernel (Silverman bandwidth). Skewness 0 = symmetric; kurtosis 3 = tails of a normal law. When the two curves differ, the test period does not look like the learning period, and scores may not carry over to other periods.',
-    fan: 'Dots are observations and the dashed line is the forecast median; darker bands cover the middle of the forecast distribution (40–60 %), lighter bands extend to 10–90 %.',
+    fan: 'Dots are observations and the dashed line is the point forecast; darker bands cover the middle of the forecast distribution (40–60 %), lighter bands extend to 10–90 %.',
     rel: 'For each forecast centile, the share of observations that fell below it; on the diagonal, the forecast probabilities match the observed frequencies.',
     pit: 'If the forecast probabilities are right, every bar sits on the dashed line: each tenth of the forecast distribution receives a tenth of the observations. The p-value tests whether the bars depart from this flat line by more than chance (χ² test, 5 %). Bold: they do, so the probabilities are off: a U shape means intervals too narrow, a hump too wide, a slope a bias.',
     qq: 'Standardized validation errors against a normal distribution. Points on the line: errors behave like a normal law. Ends bending away from the line: large errors are more frequent (or rarer) than a normal law predicts, so intervals built on that law would miss the extremes.',
@@ -937,7 +937,7 @@
         [lo, hi] = pad(lo, hi); const Y = v => y0 + ph - ph * (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo);
         yAxis(g, x0, y0, pw, ph, lo, hi, 3);
         for (const [p, q, al] of [[9, 89, .12], [19, 79, .14], [29, 69, .17], [39, 59, .22]]) area(g, a, b, X, i => Y(cen(m, i, q)), i => Y(cen(m, i, p)), rgba(c, al));
-        path(g, a, b, X, i => Y(cen(m, i, 49)), c, 1.8, [5, 4]);
+        path(g, a, b, X, i => Y(m.pred[i]), c, 1.8, [5, 4]);
         dots(g, a, b, X, i => Y(h.y[i]), INK);
         title(g, x0 + 8, y0 + 15, E.MODELS[id].name, c);
         if (unbounded) title(g, x0 + 8, y0 + 32, 'Unbounded interval: clipped to the plot frame', MUTED);
@@ -1049,7 +1049,7 @@
   // ---------- jobs from outside (API.md): #job= link, .json file (opened or dropped). ?job=<url> and postMessage removed (Cyril, 13 Nov. 2026): automation goes through FrugalCast Local ----------
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
-  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
+  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
   const API = (() => {
     let via = null, asked = false;
     const enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };

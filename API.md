@@ -172,7 +172,7 @@ The page is meant to be used by a person, with up to 50,000 values in a job. For
 
 The tool is free for research, teaching and any non-commercial use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
 
 Cite the papers of the models you use as well. After a job opened from a file or a link, the page offers a `.bib` file with the papers of the four models.
 
@@ -187,7 +187,7 @@ Cite the papers of the models you use as well. After a job opened from a file or
 All models keep the same temporal cross-validation and final fit on the full learning series. Calibration pools out-of-sample errors from validation folds 2 to 4 (the first fold, fitted on one fifth of the learning series only, is left out), not in-sample errors of the final fit. Climatology, a constant forecast, always gets one global interval. The same cross-validation also selects settings: this is conformal-style calibration, not the CV+ algorithm or a separate split-conformal calibration block. No formal coverage guarantee is claimed for dependent time series.
 
 - Symmetric (`interval.mode: "symmetric"`, with `interval.coverage`): sort absolute errors and take rank `ceil((n+1)*coverage/100)`, then forecast ± that margin.
-- Asymmetric (default; balanced levels from `interval.coverage`, or explicit `interval.lower` and `interval.upper`): use the signed errors at ranks `floor((n+1)*lower/100)` and `ceil((n+1)*upper/100)`. The lower and upper fields explicitly select this method, even for balanced tails.
+- Asymmetric (default; balanced levels from `interval.coverage`, or explicit `interval.lower` and `interval.upper`): use the positive errors for the upper limit and the negative errors for the lower limit, each at rank `ceil((m+1)*(2p-1))` of its own sorted absolute values (m = number of errors of that sign, p = level as a fraction); the median is the forecast (1.7.0). The lower and upper fields explicitly select this method, even for balanced tails.
 - Gaussian: a separate parametric method, residual mean ± normal quantile × residual standard deviation.
 - A conformal rank outside 1…n is unbounded, not capped at the largest observed error. Small phase groups fall back to global errors; if global ranks also fail, the result carries a note. The 99 centiles, PIT, fan charts and approximate CRPS use the same quantile function. A zero forecast scale gives a point mass, including when an unscaled margin is infinite.
 - Model results include `interval` metadata: method (`mode`), calibration error count, folds used (`folds`), per-phase flag (`perPhase`), source and fallback phases. JSON exports encode unbounded numeric values as strings `"Infinity"` or `"-Infinity"`; unavailable values remain `null`. CSV uses `Infinity` / `-Infinity`. The screen shows ∞ and notes; an unbounded fan is truncated to the plot frame and labelled.

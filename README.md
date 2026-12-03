@@ -26,6 +26,13 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.7.0
+
+- Every prediction interval now contains the point forecast and the median of the forecast distribution is the forecast.
+- Asymmetric conformal intervals: the upper limit is the forecast plus alpha+ times the scale, from the positive errors; the lower limit is the forecast minus alpha- times the scale, from the negative errors (one pair per phase when per phase is ticked). Before, the limits were ranks of the signed errors and could lie on one side of the forecast.
+- Gaussian intervals: centred on the forecast with the root mean square of the errors (before: forecast plus mean error, with the standard deviation).
+- The dashed line of the fan chart is the point forecast. Symmetric intervals, forecasts and point scores are unchanged; PICP, MIL, Winkler, CRPS and PIT change. Checked in Lean 4 and on the seven examples (no band without its forecast).
+
 ## What is new in 1.6.1
 
 - Pearson r is not defined when the scored forecasts or observations are constant (climatology without a night rule, for example): it is now shown as – and exported as null, instead of 0. No forecast, interval or other score changes (checked on 11 jobs and every model: about one million numbers identical to 1.6.0).

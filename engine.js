@@ -1379,7 +1379,7 @@
   E.probit = probit;
   /* Conformal-style calibration on temporal out-of-fold errors, NOT CV+ or split conformal.
      Symmetric: score |r|, rank ceil((n+1) coverage), centred on the point forecast.
-     Asymmetric: signed errors, floor((n+1)p) below the median and ceil above.
+     Asymmetric (1.7.0): alpha- from the negative errors, alpha+ from the positive ones, same rank rule on each pool; median = forecast.
      The complete quantile function also defines centiles, PIT and approximate CRPS.
      Rank outside 1..n means an unbounded tail; never silently cap that rank at n.
      Phases with <20 errors or insufficient ranks for the requested limits/99 centiles
@@ -1392,13 +1392,19 @@
     if (mode === 'symmetric' && Math.abs(qlo + qhi - 1) > 1e-12) throw new Error('Symmetric intervals need balanced lower and upper levels; choose asymmetric intervals for separate tails.');
     const mk = rs => {
       const r = Float64Array.from(rs).sort(), n = r.length, gm = mean(r), gs = n > 1 ? sd1(r) : 0;
+      // 1.7.0 (Cyril, 2026-12-03): Gaussian centred on the point forecast, width = root mean square of the errors (k_alpha x RMSE)
+      const grms = n ? Math.sqrt(r.reduce((t, v) => t + v * v, 0) / n) : 0;
       const abs = Float64Array.from(rs, Math.abs).sort();
+      // 1.7.0 (Cyril, 2026-12-03): asymmetric = alpha+ from the positive errors, alpha- from the negative ones, each by the
+      // symmetric rule ceil((m+1)(2p-1)) on its own pool; Q(0.5) = 0, so every band contains the point forecast (Lean: SignSplitBand)
+      const pos = Float64Array.from(rs.filter(v => v > 0)).sort(), neg = Float64Array.from(rs.filter(v => v < 0), v => -v).sort();
+      const side = (vals, cover) => { const m = vals.length; if (!m) return 0; const k = Math.max(1, up((m + 1) * cover)); return k > m ? Infinity : vals[k - 1]; };
       const rank = (values, k) => k < 1 ? -Infinity : k > n ? Infinity : values[k - 1];
-      const Q = mode === 'gaussian' ? (p => gm + gs * probit(p)) : mode === 'asymmetric'
-        ? (p => rank(r, p < 0.5 ? down((n + 1) * p) : up((n + 1) * p)))
+      const Q = mode === 'gaussian' ? (p => p === 0.5 ? 0 : grms * probit(p)) : mode === 'asymmetric'
+        ? (p => p === 0.5 ? 0 : p < 0.5 ? -side(neg, 1 - 2 * p) : side(pos, 2 * p - 1))
         : (p => p === 0.5 ? 0 : (p < 0.5 ? -1 : 1) * rank(abs, Math.max(1, up((n + 1) * Math.abs(2 * p - 1)))));
       const cent = Array.from({ length: 99 }, (_, k) => Q((k + 1) / 100));
-      return { lo: Q(qlo), hi: Q(qhi), cent, Q, n, gm, gs };
+      return { lo: Q(qlo), hi: Q(qhi), cent, Q, n, gm, gs, grms };
     };
     const finite = g => Number.isFinite(g.lo) && Number.isFinite(g.hi) && g.cent.every(Number.isFinite);
     // gkeep (solar series, Cyril 2026-11-26): the GLOBAL group keeps only daytime errors (night zeros would narrow it);
@@ -1429,7 +1435,7 @@
         if (zeroClip && y < 0) return [0, 0];
         if (factor === 0) return point(clip(shift));
         if (mode === 'gaussian') {
-          const center = shift + group.gm * factor, sigma = group.gs * factor;
+          const center = shift, sigma = group.grms * factor;
           if (!sigma) return point(clip(center));
           const u = normalCdf((y - center) / sigma);
           return [zeroClip && y === 0 ? 0 : u, u];
