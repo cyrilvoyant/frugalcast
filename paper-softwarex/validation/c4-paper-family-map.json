@@ -1,0 +1,2479 @@
+{
+  "note": "Presentation mapping only. Raw C4 results and strict pass decisions unchanged. ES and ARTU belong to the manuscript reference family.",
+  "families": [
+    {
+      "family": "References",
+      "configurations": 85,
+      "strictPass": 84
+    },
+    {
+      "family": "Classical",
+      "configurations": 51,
+      "strictPass": 51
+    },
+    {
+      "family": "ELM",
+      "configurations": 137,
+      "strictPass": 113
+    }
+  ],
+  "configurations": [
+    {
+      "series": "EDF",
+      "model": "persistence",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cyclic",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "climatology",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cycleclim",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cliper",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "blendcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "blendls",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "gap",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "ar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "es",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "artu",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "holtwinters",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "theta",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "par",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "arma",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "complexar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "elm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmols",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmrr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmtik",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmen",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmmae",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elml3",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmlp",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmhuber",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmlogmse",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmboxcox",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmglm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "persistence",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cyclic",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "climatology",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cycleclim",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cliper",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "blendcorr",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "blendls",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "gap",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "ar",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "es",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "artu",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "holtwinters",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "theta",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "par",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "arma",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "complexar",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "elm",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmols",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmrr",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmtik",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmen",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmmae",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elml3",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmlp",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmhuber",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmm",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmlogmse",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmboxcox",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmglm",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmcorr",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "persistence",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cyclic",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "climatology",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cycleclim",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "cliper",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "blendcorr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "blendls",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "gap",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "ar",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "es",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "artu",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF",
+      "model": "holtwinters",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "theta",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "par",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "arma",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "complexar",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF",
+      "model": "elm",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmols",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmrr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmtik",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmen",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmmae",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elml3",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmlp",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmhuber",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmm",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmlogmse",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmboxcox",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmglm",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF",
+      "model": "elmcorr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "persistence",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cyclic",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "climatology",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cycleclim",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cliper",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "blendcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "blendls",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "gap",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "ar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "es",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "artu",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "holtwinters",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "theta",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "par",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "arma",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "complexar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "elm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmols",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmrr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmtik",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmen",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmmae",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elml3",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmlp",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmhuber",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmlogmse",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmboxcox",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmglm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "persistence",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cyclic",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "climatology",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cycleclim",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cliper",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "blendcorr",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "blendls",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "gap",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "ar",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "es",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "artu",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "holtwinters",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "theta",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "par",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "arma",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "complexar",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "elm",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmols",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmrr",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmtik",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmen",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmmae",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elml3",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmlp",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmhuber",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmm",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmlogmse",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmboxcox",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmglm",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmcorr",
+      "horizon": 6,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "persistence",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cyclic",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "climatology",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cycleclim",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "cliper",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "blendcorr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "blendls",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "gap",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "ar",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "es",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "artu",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "GHI",
+      "model": "holtwinters",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "theta",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "par",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "arma",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "complexar",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "GHI",
+      "model": "elm",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmols",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmrr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmtik",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmen",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmmae",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elml3",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmlp",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmhuber",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmm",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmlogmse",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmboxcox",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmglm",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "GHI",
+      "model": "elmcorr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "persistence",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "climatology",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "cliper",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "ar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF-none",
+      "model": "es",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "artu",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "arma",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF-none",
+      "model": "complexar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elm",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmols",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmrr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmtik",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmen",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmmae",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elml3",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmlp",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmhuber",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmm",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmlogmse",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmboxcox",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmglm",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "persistence",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "climatology",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "cliper",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "ar",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF-none",
+      "model": "es",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "artu",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "EDF-none",
+      "model": "arma",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF-none",
+      "model": "complexar",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elm",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmols",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmrr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmtik",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmen",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmmae",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elml3",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmlp",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmhuber",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmm",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmlogmse",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmboxcox",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmglm",
+      "horizon": 24,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "EDF-none",
+      "model": "elmcorr",
+      "horizon": 24,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "persistence",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "walk",
+      "model": "climatology",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "walk",
+      "model": "cliper",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "walk",
+      "model": "ar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "walk",
+      "model": "es",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "walk",
+      "model": "artu",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "walk",
+      "model": "arma",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "walk",
+      "model": "complexar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "walk",
+      "model": "elm",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmols",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmrr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmtik",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmen",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmmae",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elml3",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmlp",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmhuber",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmm",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmlogmse",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmboxcox",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmglm",
+      "horizon": 1,
+      "strict_pass": false,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "walk",
+      "model": "elmcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "persistence",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "cyclic",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "climatology",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "cycleclim",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "cliper",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "blendcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "blendls",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "gap",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "References",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "ar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "negative",
+      "model": "es",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "artu",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "References"
+    },
+    {
+      "series": "negative",
+      "model": "holtwinters",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "negative",
+      "model": "theta",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "negative",
+      "model": "par",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "negative",
+      "model": "arma",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "negative",
+      "model": "complexar",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "Statistical",
+      "paperFamily": "Classical"
+    },
+    {
+      "series": "negative",
+      "model": "elm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmols",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmrr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmtik",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmen",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmmae",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elml3",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmlp",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmhuber",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmm",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    },
+    {
+      "series": "negative",
+      "model": "elmcorr",
+      "horizon": 1,
+      "strict_pass": true,
+      "same_choice": true,
+      "auditFamily": "ELM",
+      "paperFamily": "ELM"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+[
+  {
+    "series": "EDF-none",
+    "neurons": 10,
+    "conditionH": 6591.692034739187,
+    "numpyRank": 10,
+    "javascriptRank": 10,
+    "sameMatrixMaxDifferenceStandardizedTarget": 9.325873406851315e-14,
+    "fitRMSE_numpy": 0.18764977893688925,
+    "fitRMSE_js": 0.18764977893688925,
+    "ridgeGramCondition": 43402279.84040609
+  },
+  {
+    "series": "EDF-none",
+    "neurons": 50,
+    "conditionH": 359267719.770776,
+    "numpyRank": 50,
+    "javascriptRank": 50,
+    "sameMatrixMaxDifferenceStandardizedTarget": 9.414088708581403e-08,
+    "fitRMSE_numpy": 0.17955184425131512,
+    "fitRMSE_js": 0.1795518442511002,
+    "ridgeGramCondition": 184343323758.3519
+  },
+  {
+    "series": "walk",
+    "neurons": 10,
+    "conditionH": 5753.51507779927,
+    "numpyRank": 10,
+    "javascriptRank": 10,
+    "sameMatrixMaxDifferenceStandardizedTarget": 1.7958967646336532e-12,
+    "fitRMSE_numpy": 0.1623321449893538,
+    "fitRMSE_js": 0.16233214498935378,
+    "ridgeGramCondition": 32815436.226105046
+  },
+  {
+    "series": "walk",
+    "neurons": 50,
+    "conditionH": 4988990472.773828,
+    "numpyRank": 50,
+    "javascriptRank": 50,
+    "sameMatrixMaxDifferenceStandardizedTarget": 0.0007828993129805895,
+    "fitRMSE_numpy": 0.1591158050270519,
+    "fitRMSE_js": 0.1591158050237749,
+    "ridgeGramCondition": 17850080689.71257
+  }
+]

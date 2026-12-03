@@ -2,16 +2,16 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24197717.svg)](https://doi.org/10.5281/zenodo.24197717)
 
-**Does your model beat simple models?** Paste any time series and compare 30 frugal forecasting models with prediction intervals and 20 deterministic and probabilistic metrics. The computation runs in your browser, so your data are never uploaded.
+**Does your model beat a simple one?** Paste any time series and compare 31 frugal forecasting models with prediction intervals and 20 deterministic and probabilistic metrics. The computation runs in your browser, so your data are never uploaded.
 
 **Live tool: https://frugalcast.cyrilvoyant.com/**
 
-- **30 models:**
+- **31 models:**
   - persistences, climatology, CLIPER, BLEND, smart persistence, exponential smoothing, ARTU;
-  - Holt-Winters, Theta, AR, ARMA (Hannan-Rissanen), periodic AR (PAR-BIC), complex-valued AR;
+  - Holt-Winters, Theta, AR, ARMA (Hannan-Rissanen), periodic AR (PAR-BIC), complex-valued AR, kNN analogues;
   - 14 extreme learning machines.
 
-  Each model follows its paper or reference code exactly.
+  Each model follows its paper or reference code; every change is stated in the protocol.
 - **Intervals:**
   - empirical quantiles of out-of-fold residuals, global or per phase of the period;
   - or Gaussian intervals.
@@ -25,6 +25,14 @@
 3. Phase known: the models know the hour of a value only from its position. When the series to forecast follows the learning series from the very next step, the phase is known. Otherwise, two questions say which sine/cosine inputs are kept (see 1.4.0 below).
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
+
+## What is new in 1.6.0
+
+- New model: kNN analogues (Brath, Montanari and Toth 2002), the 31st model. It averages the values observed h steps after the k learning windows closest to the current one; no fitted coefficient.
+- New option: attention on the lags. Every lag is kept and weighted in place, u_j = sqrt(L alpha_j) x_j, with alpha_j = exp(-(x_1 - x_j)^2 / b^2) / sum_l exp(-(x_1 - x_l)^2 / b^2) and a kernel width fixed at b = 1. No input is added. Used by AR, ARMA, PAR, complex AR, kNN and the ELMs. It does not always improve the forecast: compare it with None.
+- Download JSON holds every fitted weight and parameter of each model, with the symbols of the protocol, their meaning and unit. `test/refit_outside.py` (Python and NumPy only) recomputes every forecast and interval bound from this file. Open file reads a results file as a job.
+- Correction: when the series to forecast was taken later, the validation folds restarted the clock inputs at the end of their fit part; AR and the ELMs can change for such jobs. Otherwise, without attention, the 30 models of 1.5.3 give the same numbers.
+- Tests: `test/` holds the automated tests and the recomputation script (see `test/README.md`).
 
 ## What is new in 1.5.3
 
@@ -102,6 +110,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.3) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

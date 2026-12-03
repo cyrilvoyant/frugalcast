@@ -215,6 +215,11 @@ body.dropping::after{content:"Drop the .json job here";position:fixed;inset:12px
 .tried table { width: 100%; border-collapse: collapse; margin-top: .3rem; display: block; max-height: 14rem; overflow: auto; }
 .tried th, .tried td { padding: .1rem .35rem; text-align: right; border-bottom: 1px solid rgba(127,127,127,.18); white-space: nowrap; }
 .tried tr.kept td { font-weight: 700; }
+.attention-table-wrap { width:100%; overflow:auto; }
+.attention-table-wrap.attention-long { max-height:24rem; }
+.tried table.attention-effect-table { display:table; table-layout:fixed; width:100%; max-height:none; overflow:visible; }
+.tried .attention-effect-table th, .tried .attention-effect-table td { white-space:normal; overflow-wrap:anywhere; padding:.25rem .2rem; }
+.tried .attention-effect-table th:first-child { text-align:left; }
 
 .cmp{width:100%;border-collapse:collapse;font-size:.88rem;margin-top:.5rem}
 .cmp th,.cmp td{padding:.3rem .5rem;border-bottom:1px solid rgba(127,127,127,.2);text-align:left;vertical-align:top}

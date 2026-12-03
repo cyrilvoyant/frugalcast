@@ -1,0 +1,9 @@
+{
+  "series": "walk",
+  "neurons": 50,
+  "numpyRank": 50,
+  "javascriptRank": 50,
+  "precision70vs90": 0.0,
+  "numpyVsHighPrecision": 7.628340878795825e-05,
+  "javascriptVsHighPrecision": 0.0007929311326932975
+}

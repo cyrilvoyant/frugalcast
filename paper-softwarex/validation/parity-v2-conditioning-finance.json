@@ -1,0 +1,68 @@
+[
+  {
+    "series": "EURUSD",
+    "neurons": 10,
+    "conditionH": 32134.993567315,
+    "numpyRank": 10,
+    "javascriptRank": 10,
+    "sameMatrixMaxDifferenceStandardizedTarget": 7.349676423018536e-14,
+    "fitRMSE_numpy": 0.04513772975708991,
+    "fitRMSE_js": 0.04513772975708993,
+    "ridgeGramCondition": 988694525.0120649
+  },
+  {
+    "series": "EURUSD",
+    "neurons": 50,
+    "conditionH": 24726515179.724808,
+    "numpyRank": 50,
+    "javascriptRank": 50,
+    "sameMatrixMaxDifferenceStandardizedTarget": 3.0811236229055794e-07,
+    "fitRMSE_numpy": 0.04462904749567372,
+    "fitRMSE_js": 0.044629047489093264,
+    "ridgeGramCondition": 109644492734.60655
+  },
+  {
+    "series": "US10Y",
+    "neurons": 10,
+    "conditionH": 40358.81325768283,
+    "numpyRank": 10,
+    "javascriptRank": 10,
+    "sameMatrixMaxDifferenceStandardizedTarget": 1.4693801730913947e-13,
+    "fitRMSE_numpy": 0.042605496139018706,
+    "fitRMSE_js": 0.04260549613901872,
+    "ridgeGramCondition": 1515113198.6531236
+  },
+  {
+    "series": "US10Y",
+    "neurons": 50,
+    "conditionH": 77348608564.20476,
+    "numpyRank": 50,
+    "javascriptRank": 50,
+    "sameMatrixMaxDifferenceStandardizedTarget": 2.5099143385887146e-07,
+    "fitRMSE_numpy": 0.042351586501527615,
+    "fitRMSE_js": 0.0423515864878809,
+    "ridgeGramCondition": 101762912724.94606
+  },
+  {
+    "series": "walk",
+    "neurons": 10,
+    "conditionH": 5753.51507779927,
+    "numpyRank": 10,
+    "javascriptRank": 10,
+    "sameMatrixMaxDifferenceStandardizedTarget": 1.7958967646336532e-12,
+    "fitRMSE_numpy": 0.1623321449893538,
+    "fitRMSE_js": 0.16233214498935378,
+    "ridgeGramCondition": 32815436.226105046
+  },
+  {
+    "series": "walk",
+    "neurons": 50,
+    "conditionH": 4988990472.773828,
+    "numpyRank": 50,
+    "javascriptRank": 50,
+    "sameMatrixMaxDifferenceStandardizedTarget": 0.0007828993129805895,
+    "fitRMSE_numpy": 0.1591158050270519,
+    "fitRMSE_js": 0.1591158050237749,
+    "ridgeGramCondition": 17850080689.71257
+  }
+]

@@ -5,11 +5,12 @@
   const COLORS = ['#07569a', '#b8306b', '#0f8a7e', '#b07d12'];
   const INK = '#172536', MUTED = '#46586a', GRID = '#e3e9ef';
   const DEFAULT = ['blendls', 'artu', 'arma', 'elm'];
-  const selectionEligible = id => id === 'ar' || id === 'complexar' || id==='arma' || !!(E.MODELS[id]?.isELM || E.MODELS[id]?.isELMv);
+  const selectionEligible = (id, method) => id === 'knn' || id === 'ar' || id === 'complexar' || id==='arma' || (id === 'par' && method === 'attention') || !!(E.MODELS[id]?.isELM || E.MODELS[id]?.isELMv);
   const FAMILIES = ['Persistence', 'Classical', 'ELM'];
   const store = { get(k, d) { try { const v = localStorage.getItem('frugalcast.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('frugalcast.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 
   const ABOUT = {
+    knn: 'The mean of the values observed h steps after the nearest learning windows. Neighbours = Size before reduction. Auto chooses Size on learning validation; distance uses the prepared inputs. Attention weights lags inside each window; kNN searches historical windows.',
     persistence: 'The next value equals the last one. The reference of every score.',
     cyclic: 'The value one period earlier, at the same phase.',
     climatology: 'The mean of the learning series, whatever the time (CLIM).',
@@ -20,7 +21,7 @@
     gap: 'Last value plus the change of the mean profile: smart persistence without clear sky.',
     es: 'Exponentially weighted past values, pulled toward the mean by the autocorrelation.',
     artu: 'Second-order AR whose two coefficients come from tables of ρ(h) and ρ(2h).',
-    ar: 'Linear model on the last values (and clock inputs), fitted by least squares.',
+    ar: 'Linear in its inputs: the last values (and clock inputs), fitted by least squares. With attention the lags are weighted by their own values, so the forecast is no longer linear in the past values.',
     arma: 'Direct prediction at each horizon: long Yule–Walker AR residuals and observed lags feed one least-squares regression; this is a FrugalCast extension of Hannan–Rissanen, with no forecast reinjection.',
     par: 'One AR model per phase, fitted by least squares, direct strategy: one model per phase and horizon (FrugalCast choice; the paper forecasts recursively, Eq. 8). With "annual" ticked: on the gap to the average year (Eq. 6).',
     holtwinters: 'Level, trend and seasonal profile updated at each step.',
@@ -30,7 +31,7 @@
     elmols: 'Random frozen hidden layer; output weights by least squares.',
     elmrr: 'Ridge with an uncertainty radius ε on the hidden outputs (robust risk).',
     elmtik: 'Ridge penalty scaled by the energy of each neuron (anisotropic Tikhonov).',
-    elmen: 'Elastic net in two passes: sparse and smooth output weights.',
+    elmen: 'Elastic net approximated in two passes: it favours small output weights.',
     elmmae: 'Absolute-error loss, in two passes: less sensitive to large errors.',
     elml3: 'Cubic loss, in two passes: insists on the large errors.',
     elmlp: 'Lp loss with 1 < p < 2, in two passes: between MAE and MSE.',
@@ -45,20 +46,20 @@
   /* metrics: id, label, sub-label, kind, rule for "best", definition */
   const MET = [
     ['rmse', 'RMSE', 'units', 'det', 'min', 'Root mean square error.'],
-    ['nrmse', 'nRMSE', 'fraction', 'det', 'min', 'RMSE divided by the mean (or the standard deviation) of the observations. 0.22 = 22 % of the mean.'],
+    ['nrmse', 'nRMSE', 'fraction', 'det', 'min', 'RMSE divided by the mean (or the standard deviation) of the observations, as a fraction: 0.22 is about a fifth of the mean.'],
     ['mae', 'MAE', 'units', 'det', 'min', 'Mean absolute error.'],
     ['nmae', 'nMAE', 'fraction', 'det', 'min', 'MAE divided by the mean (or the standard deviation) of the observations.'],
     ['mbe', 'MBE', 'units', 'det', 'zero', 'Mean bias error: mean of forecast minus observation. Best close to 0.'],
     ['nmbe', 'nMBE', 'fraction', 'det', 'zero', 'MBE divided by the mean (or the standard deviation) of the observations.'],
     ['maxae', 'MaxAE', 'units', 'det', 'min', 'Largest absolute error.'],
-    ['r2', 'R²', '', 'det', 'max', 'Coefficient of determination, 1 − SSE/SST: share of the variance of the observations explained. 1 is perfect; below 0, worse than the mean.'],
+    ['r2', 'R²', '', 'det', 'max', 'Coefficient of determination, 1 − SSE/SST, with SSE the sum of squared errors and SST the sum of squares around the mean: share of the variance of the observations explained. 1 is perfect; below 0, worse than the mean.'],
     ['r', 'r', 'Pearson', 'det', 'max', 'Correlation between forecasts and observations.'],
     ['nice1', 'NICE¹', '', 'det', 'min', 'Mean absolute error divided by that of persistence. Below 1: better than persistence.'],
-    ['nice2', 'NICE²', '', 'det', 'min', 'RMSE divided by that of persistence.'],
+    ['nice2', 'NICE²', '', 'det', 'min', 'RMSE divided by that of persistence. Below 1: better than persistence.'],
     ['nice3', 'NICE³', '', 'det', 'min', 'Cubic-mean error divided by that of persistence: weighs the large errors.'],
     ['niceS', 'NICE<sup>Σ</sup>', '', 'det', 'min', 'Mean of NICE¹, NICE² and NICE³.'],
     ['picp', 'PICP', 'target', 'prob', 'target', 'Prediction interval coverage probability: share of observations with lower ≤ observation ≤ upper (limits included). Best close to the nominal coverage.'],
-    ['ace', 'ACE', 'PICP − target', 'prob', 'zero', 'Average coverage error. Best close to 0; negative = intervals too narrow.'],
+    ['ace', 'ACE', 'PICP − target', 'prob', 'zero', 'Average coverage error: PICP minus the nominal coverage. Best close to 0; negative = intervals too narrow.'],
     ['mil', 'MIL', 'units', 'prob', 'min', 'Mean interval length. At equal coverage, narrower is better.'],
     ['nmil', 'nMIL', 'fraction', 'prob', 'min', 'MIL divided by the mean (or the standard deviation) of the observations.'],
     ['wink', 'Interval score', 'Winkler', 'prob', 'min', 'Width plus a penalty for each observation outside, divided by the level left outside (Gneiting and Raftery, 2007). Rewards coverage and sharpness together.'],
@@ -119,7 +120,7 @@
     });
     store.set('models', sels.map(x => x.value));
   }
-  function modelInputs(id){return id==='complexar'?'Inputs: six consecutive complex lags as in the paper; with MI/PACF/PCA, the reduced lags or components (FrugalCast extension).':id==='arma'?'Inputs: fixed Size or Auto by CV, or MI/PACF lags; long AR m = max(20, largest lag + 1); direct regression includes its current residual z(t); PCA does not apply.':id==='par'?'Inputs: contiguous lags; order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound).':selectionEligible(id)?'Inputs: Size (fixed or Auto by CV), or lags kept by MI/PACF, or PCA components.':'';}
+  function modelInputs(id){return id==='complexar'?'Inputs: six consecutive complex lags as in the paper; with MI/PACF/PCA, the reduced lags or components (FrugalCast extension).':id==='arma'?'Inputs: fixed Size or Auto by cross-validation, or MI/PACF lags; long AR of order q = max(20, largest lag + 1); direct regression includes its current residual z(t); PCA does not apply.':id==='par'?'Inputs: contiguous lags; one order p per phase h (each hour of the day for hourly data), the one that minimizes BIC(p) = ln σ²(p) + p ln(n) / n (Eq. 11 of the paper), where σ²(p) is the variance of the least-squares errors with p lags and n the number of learning values of that phase. Orders tried: 1 up to the smallest of 2T, 48 and n/4 (at least 1), so that every coefficient rests on at least four values when the phase has four or more (tool bound, not in the paper).':selectionEligible(id)?'Inputs: Size (fixed or Auto by cross-validation), or lags kept by MI/PACF, or PCA components.':'';}
   $('refs').innerHTML = ids.map(i => `<li><b>${E.MODELS[i].name}</b> — ${ABOUT[i] || ''} ${modelInputs(i)} <a href="/protocol#model-${i}">equations</a> · <a href="${E.MODELS[i].ref[0]}">${E.MODELS[i].ref[1]}</a></li>`).join('') +
     '<li><b>Prediction intervals</b> — <a href="https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/">Probabilistic forecasting</a></li>' +
     '<li><b>NICE<sup>k</sup> scores</b> — <a href="https://www.cyrilvoyant.com/latest-publications-and-news/nice-forecast-evaluation/">NICE: errors relative to persistence</a></li>' +
@@ -399,9 +400,10 @@
   $('inputSize').addEventListener('change',syncSearch);
   function selectionSettings(){return {method:$('inputSelection').value,keep:+$('inputKeep').value};}
   function syncSelectionControls(){
-    const selection=selectionSettings(),active=selection.method!=='none',r=readT();
+    const selection=selectionSettings(),attention=selection.method==='attention',active=selection.method!=='none'&&!attention,r=readT();
     const opts=r.error?null:E.inputOptions(r.T),M=opts?($('inputSize').value==='auto'?Math.max(...opts):opts[+$('inputSize').value]):null;
     $('inputKeepControl').classList.toggle('hidden',!active);
+    $('attentionHelpLink').hidden=!attention;
     $('inputKeep').disabled=!active;
     $('inputKeepValue').value=selection.keep+' %';
     $('inputKeepGaugeText').textContent=selection.keep+' %';
@@ -410,11 +412,13 @@
     $('inputGauge').setAttribute('aria-valuetext',selection.keep+' percent');
     $('inputGauge').setAttribute('aria-disabled',String(!active));
     $('inputKeepHelp').textContent=M?`${Math.max(1,Math.round(selection.keep*M/100))} of ${M} ${selection.method==='pca'?'components':'lags'}`:'';
-    $('inputSelectionHelp').textContent=active
+    $('inputSelectionHelp').textContent=attention
+      ? 'Weights each lag value according to its similarity to the latest observation. All lags are kept; no mean or extra input is added. Kernel width b = 1 is fixed; choose None to disable attention.'
+      : active
       ? `${$('inputSize').value==='auto'?'With reduction, Auto uses the largest candidate window. ':''}${selection.method==='pca'?'PCA keeps a fixed number of components; explained variance is reported after fitting.':'Lags are ranked on learning data only, for this forecast horizon.'} Clock inputs are unchanged.`
       : 'No reduction. Auto compares the four input sizes by temporal validation.';
   }
-  $('inputSelection').addEventListener('change',()=>{if($('inputSelection').value!=='none')$('inputKeep').value='1';syncSearch();});
+  $('inputSelection').addEventListener('change',()=>{if($('inputSelection').value!=='none')$('inputKeep').value='50';syncSearch();});
   $('inputKeep').addEventListener('input',syncSelectionControls);
   $('horizon').addEventListener('change',syncSelectionControls);
   function setGauge(value){$('inputKeep').value=String(Math.max(1,Math.min(99,Math.round(value))));syncSelectionControls();}
@@ -481,7 +485,7 @@
   $('weekly').addEventListener('change', syncPeriod); $('annual').addEventListener('change', syncPeriod);
   $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; syncPeriod(); syncGap(); });
 
-  const EXAMPLES = { ghi: ['example-ghi.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.5.3', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.5.3', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
+  const EXAMPLES = { ghi: ['example-ghi.js?v=1.6.0', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.6.0', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.6.0', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.6.0', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.6.0', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.6.0', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.6.0', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
   const markSun = () => { const sun = $('solar').checked && $('solNight').value === 'sun'; for (const id of ['solLat', 'solLon', 'solStart']) $(id).classList.toggle('need', sun && !$(id).value.trim()); };
   const syncSolar = () => { markSun(); $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
   $('dataViz').addEventListener('toggle', drawDataViz); $('solar').addEventListener('change', drawDataViz); document.querySelectorAll('input[name=prep]').forEach(r => r.addEventListener('change', drawDataViz)); $('T').addEventListener('input', drawDataViz); $('T').addEventListener('change', drawDataViz); $('gap').addEventListener('change', drawDataViz);
@@ -575,7 +579,7 @@
     job = nj; result = null; ran = API.snapshot(); $('results').classList.add('hidden'); $('kpis').innerHTML = ''; $('err').classList.remove('on'); // nothing from the previous run stays on screen
     $('go').disabled = true; $('stop').disabled = false; $('barfill').style.width = '0';
     $('status').textContent = 'Starting…'; t0 = performance.now();
-    try { worker = new Worker('worker.js?v=1.5.3'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
+    try { worker = new Worker('worker.js?v=1.6.0'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'progress') { $('barfill').style.width = (100 * m.f).toFixed(1) + '%'; $('status').textContent = `${Math.round(100 * m.f)} % · ${m.text}`; }
@@ -637,18 +641,39 @@
     const c=m.chosen||{},info=m.finalInputs||null,cfg=job.cfg,requested=cfg.inputSelection?.method||'none';
     const lags=Array.isArray(c.lags)?c.lags:info?.lags||null;
     const pcaComponents=c.pcaComponents??c['PCA components']??info?.pcaComponents;
-    const applied=id==='arma'&&requested==='pca'?'none':selectionEligible(id)?requested:'none';
-    return {warnings:(result.modelWarnings||[]).filter(w=>w.model===id),plotTests:plotTests(H()).byModel[id],parameters:FrugalCastSettings.describe(id,m,cfg,E.MODELS),applicable:selectionEligible(id)&&!(id==='arma'&&requested==='pca'),finalInputs:info,method:applied,requestedReduction:requested,keep:applied==='none'?undefined:cfg.inputSelection?.keep,
+    const applied=id==='arma'&&requested==='pca'?'none':selectionEligible(id,requested)?requested:'none';
+    return {warnings:(result.modelWarnings||[]).filter(w=>w.model===id),plotTests:plotTests(H()).byModel[id],parameters:FrugalCastSettings.describe(id,m,cfg,E.MODELS),applicable:selectionEligible(id,requested)&&!(id==='arma'&&requested==='pca'),finalInputs:info,method:applied,requestedReduction:requested,keep:applied==='none'?undefined:cfg.inputSelection?.keep,
       size:{mode:cfg.opt.inputs?'auto':'fixed',fraction:ran?.inputSize==='auto'?null:['1/10','1/4','1/2','1'][+(ran?.inputSize??1)],requested:cfg.lbFixed,retained:c.inputs??info?.order??lags?.length},
       pool:cfg.opt.inputs?Math.max(...cfg.lbOpts):cfg.lbFixed,lags,pcaComponents:Number.isInteger(pcaComponents)?pcaComponents:null,pcaVariance:c.pcaVariance??info?.explainedVariance,
       clock:{period:cfg.T>=2&&cfg.hourly!==false,weekly:!!cfg.weekly,annual:!!cfg.annual},preparation:cfg.prep||'none',rankedOn:['mi','pacf'].includes(applied)?'prepared learning series'+(cfg.prep==='profile'?' (mean profile removed)':''):null};
   }
+  function attentionText(a) {
+    if(a.bLabel==='off')return 'Attention is off.';
+    return 'Attention weights the existing lag values. No extra input.';
+  }
+  function attentionWeightsDetails(a,id){
+    if(!a||a.bLabel==='off')return '';
+    if(id==='par')return '<p class="feature-detail">Attention weights the selected lags of each phase. Orders differ by phase; one combined weight table would mix different windows. Phase details are in the JSON.</p>';
+    const weights=a.meanWeights||[],factors=a.meanFactors||[],num=v=>Number.isFinite(v)?'×'+(+v.toPrecision(4)):'–';
+    const rows=weights.map((w,j)=>`<tr><th scope="row">Lag ${j+1}${j===0?' (latest)':''}</th><td>${(100*w).toFixed(1)} %</td><td>${num(factors[j])}</td></tr>`).join('');
+    const common=id==='ar'||id==='knn'||E.MODELS[id]?.isELM||E.MODELS[id]?.isELMv,clocks=[];
+    if(common&&job.cfg.T>=2){if(job.cfg.hourly!==false)clocks.push('Cycle sine','Cycle cosine');if(job.cfg.weekly)clocks.push('Weekly sine','Weekly cosine');if(job.cfg.annual)clocks.push('Annual sine','Annual cosine');}
+    const clockRows=clocks.map(label=>`<tr><th scope="row">${label}</th><td title="Not included in the normalized lag weights">Not weighted</td><td>×1</td></tr>`).join('');
+    const scale=id==='ar'||E.MODELS[id]?.isELM||E.MODELS[id]?.isELMv?' AR and ELM then standardize the weighted columns; the table shows the attention step before that scaling.':'';
+    const complex=id==='complexar'?' The same multiplier is applied to the level and volatility of each complex lag.':'';
+    return `<details class="tried attention-effect"><summary>Effect of attention on the inputs</summary><p>Learning-window averages. A multiplier of 1 leaves a value unchanged; above 1 increases its magnitude, below 1 reduces it. Weights change with each window; these are not regression coefficients or measures of predictive importance.${scale}${complex}</p><div class="attention-table-wrap${weights.length>16?' attention-long':''}"><table class="attention-effect-table"><colgroup><col style="width:42%"><col style="width:28%"><col style="width:30%"></colgroup><thead><tr><th>Input</th><th>Mean weight α</th><th>Mean multiplier</th></tr></thead><tbody>${rows}${clockRows}</tbody></table></div>${clockRows?'<p>Clock inputs are not part of the normalized lag weights. Their values stay unchanged.</p>':''}<p><a href="#attention-explanation" onclick="document.getElementById('inputSelectionInfo').open=true">Method and references</a></p></details>`;
+  }
   function inputDescription(id, m) {
     const d = inputDetails(id, m), descriptions = [];
     if (d.finalInputs?.byPhase) descriptions.push(FrugalCastSettings.summarizePhases(d.finalInputs.byPhase));
-    else if (d.lags) descriptions.push(d.method==='none' ? `Lags used (${d.finalInputs?.criterion||'fixed'}): ${FrugalCastSettings.summarizeLags(d.lags)}${id==='arma'?' (p = '+d.lags.length+')':''}` : `${d.method==='pca'?'Input lags before PCA':'Lags kept'} (${d.method.toUpperCase()}, ${d.keep} %): ${FrugalCastSettings.summarizeLags(d.lags)}`);
+    else if (d.lags) descriptions.push((d.method==='none'||d.method==='attention') ? `Lags used (${d.finalInputs?.criterion||'fixed'}): ${FrugalCastSettings.summarizeLags(d.lags)}${id==='arma'?' (p = '+d.lags.length+')':''}` : `${d.method==='pca'?'Input lags before PCA':'Lags kept'} (${d.method.toUpperCase()}, ${d.keep} %): ${FrugalCastSettings.summarizeLags(d.lags)}`);
     else if (job.cfg.inputSelection?.method !== 'none' && job.cfg.inputSelection?.method && d.applicable) descriptions.push('Selected lags were not reported by this preview engine.');
     else if (job.cfg.inputSelection?.method !== 'none' && job.cfg.inputSelection?.method && !d.applicable) descriptions.push('Input selection does not apply to this model.');
+    const composition=FrugalCastSettings.inputComposition(id,m,job.cfg,E.MODELS);
+    if(composition)descriptions.push(composition.text);
+    if(id==='arma'&&d.lags)descriptions.push(`AR coefficients φ: one per retained lag (${d.lags.length} here). The coefficient θ multiplies the latest error estimate, not another lag value.`);
+    if (d.finalInputs?.attention) descriptions.push(attentionText(d.finalInputs.attention));
+    if(id==='knn'&&d.finalInputs?.attention?.bLabel!=='off'&&Number.isFinite(d.finalInputs?.attention?.b))descriptions.push('For kNN, the distance compares the weighted lag coordinates and unchanged clock inputs. Each window uses its own weights; the forecast averages the successors of the k nearest windows.');
     if (d.pcaComponents !== null) descriptions.push(`PCA: ${d.pcaComponents} components (${(100 * d.pcaVariance).toFixed(1)} % explained variance)`);
     return descriptions;
   }
@@ -659,16 +684,31 @@
     const lab=k=>params[k]?.label||k;
     const title=k=>escapeAttr(params[k]?.title||'Fitted value; see model reference.');
     const featureKeys = [...(id==='par'?['orders p(h)']:[]), 'maxLag', 'candidatePool', 'extension', 'lags', 'inputSelection', 'inputKeep', 'pcaComponents', 'pcaVariance', 'pcaKeep', 'pcaDefinition', 'PCA components'];
-    const rows = keys.filter(k => !featureKeys.includes(k) && c[k] !== null && c[k] !== undefined).map(k => {
+    const shown = { metric: { 'squared-euclidean': 'squared Euclidean' }, weights: { uniform: 'equal (1/k)' } };
+    const rows = keys.filter(k => !featureKeys.includes(k) && !['neighboursEqual', 'featureDimension'].includes(k) && !(k === 'retainedLagCoordinates' && c[k] === c.inputs) && c[k] !== null && c[k] !== undefined).map(k => {
       const searched=params[k]?.searched===true;
-      return `<div class="row set"><span title="${title(k)}">${lab(k)}${searched?' <i class="cvk" title="Chosen by temporal cross-validation">CV</i>':''}</span><b>${typeof c[k]==='number'?+c[k].toPrecision(4):c[k]}</b></div>`;
+      return `<div class="row set"><span title="${title(k)}">${lab(k)}${searched?' <i class="cvk" title="Chosen by temporal cross-validation">CV</i>':''}</span><b>${shown[k]?.[c[k]] ?? (typeof c[k]==='number'?+c[k].toPrecision(4):c[k])}</b></div>`;
     }).join('');
     const T = (m.tried || []).slice().sort((a, b) => a.cvRmse - b.cvRmse), keysT = T.length ? Object.keys(T[0]).filter(k => !['cv','cvRmse','cvFolds',...featureKeys].includes(k)) : [];
     const canNormalize = Number.isFinite(m.cvDen) && m.cvDen > 0;
     const tried = T.length ? `<details class="tried"><summary>${T.length} configurations tested</summary><table><thead><tr>${keysT.map(k => `<th title="${title(k)}">${lab(k)}</th>`).join('')}<th>RMSE</th>${canNormalize ? '<th>nRMSE</th>' : ''}</tr></thead><tbody>${T.map((o, i) => `<tr${i ? '' : ' class="kept"'}>${keysT.map(k => `<td>${typeof o[k] === 'number' ? +o[k].toPrecision(4) : o[k]}</td>`).join('')}<td>${fmt(o.cvRmse)}</td>${canNormalize ? `<td>${Number.isFinite(o.cvRmse) ? (o.cvRmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}</tr>`).join('')}</tbody></table></details>` : '';
     const folds = m.cvFolds?.length ? `<details class="tried"><summary>Validation by fold (${H().cvValidation?.used ?? m.cvFolds.length} used)</summary><table><thead><tr><th scope="col">Fold</th><th scope="col">Points scored</th><th scope="col">RMSE</th>${canNormalize ? '<th scope="col">nRMSE</th>' : ''}<th scope="col">Bias</th></tr></thead><tbody>${m.cvFolds.map((f, i) => `<tr><th scope="row">${i + 1}</th><td>${fmt(f.n)}</td><td>${fmt(f.rmse)}</td>${canNormalize ? `<td>${Number.isFinite(f.rmse) ? (f.rmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}<td>${fmt(f.bias)}</td></tr>`).join('')}</tbody></table><small>Fold k: fitted on blocks 1 to k of the learning series, scored on block k + 1. A fold with a larger error often covers a harder season. Bias = forecast − observation.${canNormalize ? ` Validation scale ${fmt(m.cvDen)}.` : ''}</small></details>` : '';
     const inputs = inputDescription(id, m).map(t => `<p class="feature-detail">${t.replace(/</g, '&lt;')}</p>`).join('');
-    return `<div class="sets"><div class="row"><span>Settings kept</span><small>validation RMSE ${fmt(m.cvRmse)}</small></div>${rows || (id==='par'?'':'<div class="row set"><span>none (no setting)</span></div>')}${FrugalCastSettings.note(id)?'<p class="hint">'+FrugalCastSettings.note(id)+'</p>':''}${inputs}${folds}${tried}</div>`;
+    return `<div class="sets"><div class="row"><span>Selected settings</span><small>validation RMSE ${fmt(m.cvRmse)}</small></div>${rows || (id==='par'?'':'<div class="row set"><span>none (no setting)</span></div>')}${FrugalCastSettings.note(id)?'<p class="hint">'+FrugalCastSettings.note(id)+'</p>':''}${inputs}${attentionWeightsDetails(m.finalInputs?.attention,id)}${folds}${tried}</div>`;
+  }
+  // Short reading of the run under the score table (Cyril, 2026-12-02): preparation, inputs, reduction or attention, result.
+  // The settings chosen for each model stay in its card, so they are not repeated here.
+  function runSummary(h) {
+    const c = job.cfg, ids = live(h), esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), name = id => esc(E.MODELS[id].name), sel = c.inputSelection || { method: 'none' };
+    const prep = { none: 'Series used as it is', center: 'Series centred before modelling', standard: 'Series centred and scaled before modelling', profile: 'Mean profile removed before modelling and added back to forecasts and intervals' }[c.prep || 'none'] || 'Series prepared';
+    const clocks = [c.T >= 2 && c.hourly !== false ? 'phase' : null, c.weekly ? 'day of the week' : null, c.annual ? 'day of the year' : null].filter(Boolean);
+    const size = c.opt.inputs ? 'window chosen by cross-validation' : `${c.lbFixed} lags`;
+    const att = ids.filter(id => { const a = h.models[id].finalInputs?.attention; return a && a.bLabel !== 'off'; }).map(name);
+    const red = sel.method === 'attention' ? `attention (lag weighting) ${!att.length ? 'used by none of these models' : att.length === ids.length ? 'for all ' + ids.length + ' models' : 'for ' + att.join(' · ')}` : sel.method && sel.method !== 'none' ? `${esc(sel.method.toUpperCase())} keeps ${sel.keep} % of the inputs` : 'no reduction or attention';
+    const ns = ids.map(id => [id, h.models[id].score.niceS]).filter(([, v]) => Number.isFinite(v)).sort((x, y) => x[1] - y[1]), beat = ns.filter(([, v]) => v < 1).length;
+    return `${prep}. Inputs: ${size}${clocks.length ? ' + sine/cosine of the ' + clocks.join(', ') : ''}; ${red}. ` +
+      (ns.length ? `${beat} of ${ns.length} models beat persistence (NICE<sup>Σ</sup> below 1); best: ${name(ns[0][0])} (${ns[0][1].toFixed(3)}). ` : '') +
+      'The settings chosen for each model are in its card below.';
   }
   function kpis() {
     const h = H(), ms = live(h), bn = best('nrmse', ms.map(id => h.models[id].score.nrmse));
@@ -691,7 +731,7 @@
       return `<div class="kpi" style="--c:${COLORS[k]}">${s.nrmse === bn ? '<span class="crown">best nRMSE</span>' : ''}<div class="nm">${name}</div>
         <div class="big">${fmt(s.nrmse, 'nrmse')}<small>nRMSE</small></div>
         <div class="row"><span>R²</span><b>${fmt(s.r2)}</b></div>
-        <div class="row"><span>NICE² <small>(vs persistence)</small></span>${s.nice2 >= 1 ? `<b class="poor" title="NICE ≥ 1: no better than persistence">${fmt(s.nice2)}*</b>` : `<b>${fmt(s.nice2)}</b>`}</div>${s.nice2 >= 1 ? '<div class="row poor-note">* Not reliable: no better than persistence on this series</div>' : ''}
+        <div class="row"><span>NICE² <small>(vs persistence)</small></span>${s.nice2 > 1 ? `<b class="poor" title="NICE > 1: worse than persistence">${fmt(s.nice2)}*</b>` : `<b>${fmt(s.nice2)}</b>`}</div>${s.nice2 > 1 ? '<div class="row poor-note">* Not reliable: no better than persistence on this series</div>' : ''}
         <div class="row"><span>PICP (target ${(job.cfg.qhi - job.cfg.qlo).toFixed(2)})</span><b>${fmt(s.picp, 'picp')}</b></div>
         <div class="row"><span>CRPS</span><b>${fmt(s.crps)}</b></div>${settings(id, m)}</div>`;
     }).join('');
@@ -708,14 +748,13 @@
     $('met').innerHTML = '<thead><tr><th>Model</th>' + C.map(c => `<th title="${c[5].replace(/"/g, '&quot;')}">${c[1]}${c[2] ? `<small>${c[2] === 'target' ? 'target ' + target.toFixed(2) : c[2]}</small>` : ''}</th>`).join('') + '</tr></thead><tbody>' +
       R.map(([name, s, k]) => `<tr${k === null ? ' class="ref"' : ''}><td>${k === null ? name : `<span class="sw" style="background:${COLORS[k]}"></span>${name}`}</td>` + C.map(c => {
         if (k === null && c[3] === 'prob') return '<td>–</td>';
-        // NICE ≥ 1 (Cyril, 2026-11-26): the model does no better than persistence; red with an asterisk, explained under the table
-        const poor = k !== null && /^nice/.test(c[0]) && s[c[0]] >= 1;
+        // NICE > 1 (Cyril, 2026-11-26; strictly above 1 since 2026-12-02, so persistence itself is never flagged): the model does worse than persistence; red with an asterisk, explained under the table
+        const poor = k !== null && /^nice/.test(c[0]) && s[c[0]] > 1;
         return `<td${k !== null && s[c[0]] === b[c[0]] ? ' class="best"' : poor ? ' class="poor"' : ''}>${fmt(s[c[0]], c[0])}${poor ? '*' : ''}</td>`;
       }).join('') + '</tr>').join('') + '</tbody>';
     if ($('wilBox').open) wilTable();
-    const anyPoor = M.some(r => C.some(c => /^nice/.test(c[0]) && r[1][c[0]] >= 1));
-    $('chosen').innerHTML = `${anyPoor ? '<b class="poor">* NICE ≥ 1: not reliable.</b> The model does no better than persistence (repeating the last value) on this series. ' : ''}${job.cfg.norm === 'none' ? 'Errors shown in the units of the series.' : 'Normalized errors are fractions. See the notes for any change to the requested scale.'} ${job.cfg.prep === 'center' ? 'Series centred before modelling. ' : job.cfg.prep === 'standard' ? 'Series centred and scaled before modelling. ' : job.cfg.prep === 'profile' ? 'Mean profile removed before modelling and added back to forecasts and intervals. ' : ''}${Math.round(100 * target)} % ${job.cfg.bandKind === 'gaussian' ? 'Gaussian' : job.cfg.bandAsym ? 'asymmetric conformal-style' : 'symmetric conformal-style'} intervals. Best value in bold. Hover a column name for its definition.<br><b>Settings kept</b> — ` +
-      live(h).map(id => { const c = h.models[id].chosen; const p = Object.entries(c).filter(([k, v]) => !['lags', 'inputSelection', 'inputKeep', 'pcaComponents', 'pcaVariance', 'pcaKeep', 'pcaDefinition'].includes(k) && v !== null && v !== undefined).map(([k, v]) => `${k} ${typeof v === 'number' ? +v.toPrecision(4) : v}`).concat(inputDescription(id, h.models[id])).join(', '); return `${E.MODELS[id].name}${p ? ': ' + p : ': no setting'}`; }).join(' · ');
+    const anyPoor = M.some(r => C.some(c => /^nice/.test(c[0]) && r[1][c[0]] > 1));
+    $('chosen').innerHTML = `${anyPoor ? '<b class="poor">* NICE > 1: worse than persistence.</b> The model does worse than persistence (repeating the last value) on these targets. ' : ''}${job.cfg.norm === 'none' ? 'Errors shown in the units of the series.' : 'Normalized errors are fractions. See the notes for any change to the requested scale.'} ${Math.round(100 * target)} % ${job.cfg.bandKind === 'gaussian' ? 'Gaussian' : job.cfg.bandAsym ? 'asymmetric conformal-style' : 'symmetric conformal-style'} intervals. Best value in bold. Hover a column name for its definition.<br><b>This run</b> — ${runSummary(h)}`;
   }
 
   // ---------- Wilcoxon signed-rank test, pair by pair, on demand (Cyril, 2026-11-25) ----------
@@ -741,12 +780,12 @@
     }
     $('wil').innerHTML = `<p class="note">Horizon ${h.h}, ${idx.length.toLocaleString('en')} scored targets${h.h > 1 ? `, one every ${h.h} steps so that the errors do not overlap` : ''}${h.scored ? ' (taken from the scored targets above)' : ''}. Each cell compares the model of its row with the model of its column.</p>
       <div class="tablewrap"><table><thead><tr><th></th>${ids.map(id => `<th scope="col">${esc(name(id))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="note"><b>What the test does.</b> For every scored target, it takes the absolute error of each of the two models and looks at the difference. It ranks these differences by size and checks whether one model wins more often, and by larger margins, than chance would give (Wilcoxon signed-rank test, paired, two-sided; normal approximation with continuity and tie corrections, exact p-value below 20 pairs). At horizon h, two neighbouring targets share h − 1 steps of the same path, so their errors are not independent: the test keeps one target every h steps. Few targets give large p-values: not significant, not proof of equality.</p>
+      <p class="note"><b>What the test does.</b> For every scored target, it takes the absolute error of each of the two models and looks at the difference. It ranks these differences by size and checks whether one model wins more often, and by larger margins, than chance would give (Wilcoxon signed-rank test, paired, two-sided; normal approximation with continuity and tie corrections, exact p-value below 20 pairs). At horizon h, two neighbouring targets share h − 1 steps of the same path, so their errors are not independent: the test keeps one target every h steps. With few targets the test has little power: not significant is not proof of equality.</p>
       <p class="note"><b>What the p-value means.</b> It is the probability of seeing a difference at least this large if the two models were in fact equally accurate.</p>
       <ul class="note"><li><b>p &lt; 0.05</b>: the difference is significant at the 5 % level; the cell names the model with the smaller errors.</li>
       <li><b>p ≥ 0.05</b>: these data do not show a difference. This does not prove that the two models are equal.</li>
       <li>The test looks at the typical error (ranks of the differences), while RMSE is driven by the largest errors. Two close nRMSE can hide very different typical errors: one model can be closer most of the time while both miss the same big jumps.</li><li>The p-value says nothing about the size of the gain: a tiny gain on many targets can be significant. Look at the MAE and the nRMSE for the size.</li>
-      <li>Successive errors of a time series are correlated, so the test is optimistic: the true p-value is larger than the one shown.</li>
+      <li>Successive errors of a time series can be correlated. The test assumes independent pairs, so its p-values are then only indicative.</li>
       <li>${pairs} pair${pairs > 1 ? 's are' : ' is'} tested here: even with equally good models, about ${(0.05 * pairs).toFixed(pairs < 20 ? 2 : 1)} would come out below 0.05 by chance.</li></ul>`;
   }
   $('wilBox').addEventListener('toggle', () => { if ($('wilBox').open && result) wilTable(); });
@@ -829,8 +868,8 @@
     rel: 'For each forecast centile, the share of observations that fell below it; on the diagonal, the forecast probabilities match the observed frequencies.',
     pit: 'If the forecast probabilities are right, every bar sits on the dashed line: each tenth of the forecast distribution receives a tenth of the observations. The p-value tests whether the bars depart from this flat line by more than chance (χ² test, 5 %). Bold: they do, so the probabilities are off: a U shape means intervals too narrow, a hump too wide, a slope a bias.',
     qq: 'Standardized validation errors against a normal distribution. Points on the line: errors behave like a normal law. Ends bending away from the line: large errors are more frequent (or rarer) than a normal law predicts, so intervals built on that law would miss the extremes.',
-    sc: 'Each dot compares a forecast with its observation; on the diagonal the forecast is exact. r² measures how closely forecasts follow the ups and downs of the observations (1 = perfect). The model with the highest r² in this run is marked best; each other model is compared with it. Bold: its r² is significantly lower, a gap larger than chance on these observations (Williams test, 5 %); not bold: it cannot be told apart from the best.',
-    hist: 'How large the forecast errors are and how often: centred on 0 and narrow is best. The p-value tests whether errors follow a normal law (Jarque–Bera, 5 %). Bold: errors are compatible with a normal law (no significant departure, which is not a proof of normality); not bold: they are skewed or have heavy tails. This is rare with many observations and is not required for a useful forecast.',
+    sc: 'Each dot compares a forecast with its observation; on the diagonal the forecast is exact. r² measures how closely forecasts follow the ups and downs of the observations; r² = 1 is a perfect linear relation, not a perfect forecast (a biased or scaled forecast can reach it). The model with the highest r² in this run is the reference; each other model is compared with it. Bold: its correlation r is significantly lower (Williams test on the signed r, 5 %); not bold: no significant difference with the reference.',
+    hist: 'Errors (forecast minus observation): share of the errors in each bin; the axis spans the 0.5 % to 99.5 % quantiles of the errors. Centred on 0 and narrow is best. The p-value tests whether errors follow a normal law (Jarque–Bera, 5 %). Bold: errors are compatible with a normal law (no significant departure, which is not a proof of normality); not bold: they are skewed or have heavy tails. This is rare with many observations and is not required for a useful forecast.',
   };
   const PLOT = {
     data(cv, train, test, solar, nightOut, prep) { // never blocks the page: any problem with the series gives a short alert in the frame instead of the plot
@@ -983,6 +1022,7 @@
     if (['persistence', 'climatology', 'cliper', 'es', 'artu'].includes(id)) return ['Voyant2022Benchmarks'];
     if (id === 'gap') return ['Voyant2018Solar', 'Voyant2025Importance'];
     if (id === 'complexar') return ['Voyant2022Complex'];
+    if (id === 'knn') return ['Brath2002Knn'];
     if (id === 'ar' || id === 'arma') return ['Despotovic2024Solar', 'Voyant2012Numerical'];
     return [];
   };
@@ -1009,7 +1049,7 @@
   // ---------- jobs from outside (API.md): #job= link, .json file (opened or dropped). ?job=<url> and postMessage removed (Cyril, 13 Nov. 2026): automation goes through FrugalCast Local ----------
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
-  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.5.3) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
+  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
   const API = (() => {
     let via = null, asked = false;
     const enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -1103,12 +1143,19 @@
       return j;
     }
     function results() {
-      const h = H(), j = ran; // settings frozen at the click: changing a field afterwards does not alter the export
-      return { format: 'frugalcast-results/1', tool: 'FrugalCast', url: SITE, cite: CITE, licence: 'Free for non-commercial use (PolyForm Noncommercial 1.0.0 / CC BY-NC 4.0). Please cite.',
-        settings: j, modelWarnings:result.modelWarnings||[], diagnostics: plotTests(h), horizon: h.h, step: h.t.map(t => t + 1), observed: h.y,
+      const h = H(), FX = self.FrugalCastFitted, cfgH = { ...job.cfg, horizon: h.h };
+      // settings frozen at the click, in the format of Save file (frugalcast-job/1): Open file reads this file back as a job;
+      // the two series are included when "Include my series" is ticked, as for Save file (2026-12-02, Cyril: the two saves must coincide)
+      const j = $('jobData').checked ? { ...ran, learn: Array.from(job.train), forecast: Array.from(job.test) } : ran;
+      const trimmed = result.prep?.learningTrimmed || 0, ntr = job.train.length - trimmed;
+      return { format: 'frugalcast-results/2', tool: 'FrugalCast', url: SITE, cite: CITE, licence: 'Free for non-commercial use (PolyForm Noncommercial 1.0.0 / CC BY-NC 4.0). Please cite.',
+        guide: 'Every field is described in API.md section 3; each model block "fitted" uses the symbols of the protocol (protocol#model-<id>) and is enough to recompute the forecasts outside FrugalCast (test/refit_outside.py).',
+        settings: j, engineSettings: cfgH, modelWarnings:result.modelWarnings||[], diagnostics: plotTests(h), horizon: h.h, step: h.t.map(t => t + 1),
+        issue: h.t.map(k => k + ntr - h.h), indexNote: 'issue = index t of the forecast issue time, counted from 0 over the learning values used followed by the values to forecast; the target is t + horizon; step = position of the target in the series to forecast (1 = first value)',
+        observed: h.y, night: h.night || null, preparation: FX ? FX.preparation(result.prep, job.cfg, result.nonneg, result.solar) : null,
         models: Object.fromEntries(live(h).map(id => {
           const m = h.models[id];
-          return [id, { name: E.MODELS[id].name, forecast: m.pred, lower: m.lo, upper: m.hi, interval: m.interval, score: m.score, scoreAll: m.scoreAll, chosen: m.chosen, parameters: FrugalCastSettings.describe(id,m,job.cfg,E.MODELS), inputs: inputDetails(id, m), inputDetails: inputDetails(id, m), lambda: m.lambda ?? m.chosen?.['ridge λ (GCV)'] ?? m.chosen?.ridge, validationRmse: m.cvRmse, validationScale: m.cvDen, validationFolds: m.cvFolds, tried: m.tried }];
+          return [id, { name: E.MODELS[id].name, forecast: m.pred, lower: m.lo, upper: m.hi, interval: m.interval, fitted: FX ? FX.describe(id, m, cfgH, E.MODELS) : null, intervals: FX ? FX.intervals(m, cfgH) : null, score: m.score, scoreAll: m.scoreAll, chosen: m.chosen, parameters: FrugalCastSettings.describe(id,m,job.cfg,E.MODELS), inputs: inputDetails(id, m), inputDetails: inputDetails(id, m), lambda: m.lambda ?? m.chosen?.['ridge λ (GCV)'] ?? m.chosen?.ridge, validationRmse: m.cvRmse, validationScale: m.cvDen, validationFolds: m.cvFolds, tried: m.tried }];
         })),
         solar: result.solar || null, cvValidation: h.cvValidation, persistence: h.persistence,
         skipped: result.skipped };
@@ -1156,9 +1203,15 @@
     fromHash();
     window.addEventListener('hashchange', fromHash);
     async function readFile(file) {
-      try { await take(JSON.parse(await file.text()), file.name); } catch (e) { fail(`${file.name}: ${e.message}.`, 'Job not loaded'); }
+      try { const o = JSON.parse(await file.text()); await take(/^frugalcast-results\//.test(o.format || '') && o.settings ? o.settings : o, file.name); } catch (e) { fail(`${file.name}: ${e.message}.`, 'Job not loaded'); }
     }
-    $('jobFile').addEventListener('change', e => { if (e.target.files[0]) readFile(e.target.files[0]); e.target.value = ''; });
+    $('jobFile').addEventListener('change', async e => {
+      const file = e.target.files[0]; if (!file) return;
+      $('status').textContent = `Reading ${file.name}…`;
+      $('go').disabled = true;
+      try { await readFile(file); }
+      finally { e.target.value = ''; $('go').disabled = false; }
+    });
     $('jobLoad').addEventListener('click', () => $('jobFile').click());
     document.addEventListener('dragover', e => { if ([...e.dataTransfer.items].some(i => i.kind === 'file')) { e.preventDefault(); document.body.classList.add('dropping'); } });
     document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });

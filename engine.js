@@ -21,9 +21,10 @@
     const c = job.cfg, option = c.inputSelection?.method && c.inputSelection.method !== 'none' ? c.inputSelection : c.pca ? { method: 'pca', keep: 100 * (c.pcaVar ?? 0.95) } : c.inputSelection;
     inputSelections.delete(c);
     if (!option || option.method === 'none') return;
+    if (option.method === 'attention') return; // analog attention: all lags of Size kept, no ranking
     if (!['mi', 'pacf', 'pca'].includes(option.method)) throw new Error('Input selection: choose none, mi, pacf or pca.');
     if (!Number.isFinite(option.keep) || option.keep < 1 || option.keep > 100) throw new Error('Input selection: keep must be a percentage from 1 to 100.');
-    if (!job.models.some(id => id === 'ar' || id === 'arma' || id === 'complexar' || M[id]?.isELM || M[id]?.isELMv)) return;
+    if (!job.models.some(id => id === 'knn' || id === 'ar' || id === 'arma' || id === 'complexar' || M[id]?.isELM || M[id]?.isELMv)) return;
     const learning = Array.from(prepared.S.subarray(0, prepared.Ntr));
     const filters = root.FrugalCastFilters || (typeof require === 'function' ? require('./filters.js') : null);
     if (!filters) throw new Error('Input selection preview: filters.js was not loaded.');
@@ -55,12 +56,12 @@
   // from E.run remain byte-for-byte unchanged when reduction is off.
   E.inputMetadata=function(id,r,cfg,h){
     const state=r.fittedState||{},chosen=r.chosen||{};
-    if(id==='par'&&state.W)return {kind:'optimized',criterion:'BIC',byPhase:state.W.map((w,phase)=>({phase,order:state.orders?.[phase]??w.length,lags:Array.from({length:state.orders?.[phase]??w.length},(_,i)=>i+1),zeroCoefficients:Array.from(w).every(v=>v===0)})),recursive:state.strategy!=='direct-par',strategy:state.strategy||'recursive-par'};
-    if(id==='arma'&&state.phi)return {kind:state.selectionMethod||'optimized',criterion:state.selectedLags?'reduction':cfg.opt.inputs?'CV':'fixed',order:state.phi.length,lags:state.selectedLags||Array.from({length:state.phi.length},(_,i)=>i+1),recursive:state.strategy!=='direct-hr',strategy:state.strategy||'recursive-moments',innovationLag:state.strategy==='direct-hr'?0:1,hrOrder:state.hrOrder};
+    if(id==='par'&&state.W)return {kind:'optimized',criterion:'BIC',byPhase:state.W.map((w,phase)=>({phase,order:state.orders?.[phase]??w.length,lags:Array.from({length:state.orders?.[phase]??w.length},(_,i)=>i+1),zeroCoefficients:Array.from(w).every(v=>v===0)})),recursive:state.strategy!=='direct-par',strategy:state.strategy||'recursive-par',attention:state.attention};
+    if(id==='arma'&&state.phi)return {kind:state.selectionMethod||'optimized',criterion:state.selectedLags?'reduction':cfg.opt.inputs?'CV':'fixed',order:state.phi.length,lags:state.selectedLags||Array.from({length:state.phi.length},(_,i)=>i+1),recursive:state.strategy!=='direct-hr',strategy:state.strategy||'recursive-moments',innovationLag:state.strategy==='direct-hr'?0:1,hrOrder:state.hrOrder,attention:state.attention};
     const row=state.row||state.complexRow;
     if(row){const lags=row.lags?Array.from(row.lags).sort((a,b)=>a-b):Array.from({length:row.mu.length},(_,i)=>i+1);
-      return {kind:chosen.inputSelection||'none',criterion:chosen.inputSelection?'reduction':cfg.opt.inputs?'CV':'fixed',lags,keep:chosen.inputKeep,pcaComponents:row.P?row.k:undefined,explainedVariance:row.explainedVariance,pcaDefinition:row.pcaDefinition};}
-    if(id==='complexar')return {kind:'none',criterion:'article',lags:[1,2,3,4,5,6]};
+      return {kind:chosen.inputSelection||'none',criterion:chosen.inputSelection?'reduction':cfg.opt.inputs?'CV':'fixed',lags,keep:chosen.inputKeep,pcaComponents:row.P?row.k:undefined,explainedVariance:row.explainedVariance,pcaDefinition:row.pcaDefinition,attention:row.attention};}
+    if(id==='complexar')return {kind:'none',criterion:'article',lags:[1,2,3,4,5,6],attention:state.attention};
     if(id==='artu')return {kind:'none',criterion:'article',lags:[1,h+1]};
     if(['persistence','cliper'].includes(id))return {kind:'none',criterion:'fixed',lags:[1]};
     if(['cyclic','blendcorr','blendls','gap'].includes(id)){const lag=cfg.T*Math.ceil(h/cfg.T)-h+1;return {kind:'none',criterion:'fixed',lags:id==='cyclic'?[lag]:[...new Set([1,lag])].sort((a,b)=>a-b)};}
@@ -340,7 +341,7 @@
     });
   };
 
-  function preparedContext(raw, ntrain, cfg) {
+  function preparedContext(raw, ntrain, cfg, forecastStart = ntrain) {
     const train = raw.subarray(0, ntrain);
     const center = cfg.prep === 'center' || cfg.prep === 'standard' ? mean(train) : 0;
     const scale = cfg.prep === 'standard' ? (sd1(train) || 1) : 1;
@@ -361,11 +362,11 @@
     const origNonneg = train.every(v => v >= 0);
     const clip = cfg.clip !== false && origNonneg ? (v => Math.max(0, v)) : (v => v);
     // toOriginal(v, j): back to the units of the series for a forecast whose target is at index j
-    return { S, Ntr: ntrain, N: raw.length, cfg, T: cfg.T, center, scale, prof, nonneg, origNonneg, clip,
+    return { raw, S, Ntr: ntrain, N: raw.length, cfg, T: cfg.T, center, scale, prof, nonneg, origNonneg, clip,
       toOriginal: (v, j) => clip(v * scale + level(j)),
       // clock position of value j: with a series to forecast taken later (cfg.gap), its values are counted from its own first value,
       // which starts at the hour (and, with cfg.gapSameDay, on the day of the year) of the first learning value
-      pos: j => cfg.gap && j >= ntrain ? j - ntrain : j };
+      pos: j => cfg.gap && j >= forecastStart ? j - forecastStart : j };
   }
   function timeFeat(ctx, j) {
     const T = ctx.T, c = ctx.cfg, f = [];
@@ -377,7 +378,71 @@
     return f;
   }
   /* design rows for issue times `ts`: standardized lags (stats of the learning rows `trTs`) + time features of the target */
-  function rowMaker(ctx, trTs, LB, h, withTime) {
+  /* Analog attention, FrugalCast extension: b = 1 on standardized lags,
+     fixed by Cyril on 2026-12-02 to avoid bandwidth search. No proxy fit,
+     validation selection or automatic Off. Choosing input method None
+     disables attention. PAR chooses the order of its weighted lags by BIC.
+     Weights: alpha_j proportional to exp(-(v[0]-v[j])^2); existing lag j is multiplied by sqrt(L alpha_j), no extra mean. */
+  const NW_WIDTH = 1;
+  const NW_GRID = [NW_WIDTH]; // compatibility export: one fixed value, not a search
+  function nwWeights(v, hw) {
+    const L = v.length, a = new Float64Array(L);
+    if (!Number.isFinite(hw)) return a.fill(1 / L);
+    let mx = -Infinity, z = 0;
+    for (let j = 0; j < L; j++) { a[j] = -((v[0] - v[j]) ** 2) / (hw * hw); if (a[j] > mx) mx = a[j]; }
+    for (let j = 0; j < L; j++) { a[j] = Math.exp(a[j] - mx); z += a[j]; }
+    for (let j = 0; j < L; j++) a[j] /= z;
+    return a;
+  }
+  // NW-inspired diagonal feature weighting, b=1 after preparation/scaling.
+  // A window uses its own weights. Uniform weights give the identity.
+  function nwGate(v, b = 1) {
+    const a = nwWeights(v, b), L = v.length;
+    if (a.every(weight => weight === a[0])) return v.slice(); // uniform weights: exact floating-point identity
+    return v.map((value,j) => value * Math.sqrt(L * a[j]));
+  }
+  E.nwGate = nwGate;
+  function nwGateUnits(values, scale) {
+    const weights = nwWeights(values.map(v => v / scale), 1), L = values.length;
+    if (weights.every(weight => weight === weights[0])) return values.slice();
+    return values.map((value,j) => value * Math.sqrt(L * weights[j]));
+  }
+  function attentionOn(ctx) { return ctx.cfg.inputSelection?.method === 'attention'; }
+  function chooseNW(V, _y) { // compatibility name: describes fixed attention, no target-based choice
+    const n=V.length,meanWeights=new Float64Array(n?V[0].length:0),meanFactors=new Float64Array(meanWeights.length);
+    for(const v of V){const a=nwWeights(v,NW_WIDTH),uniform=a.every(w=>w===a[0]);for(let j=0;j<a.length;j++){meanWeights[j]+=a[j]/n;meanFactors[j]+=(uniform?1:Math.sqrt(a.length*a[j]))/n;}}
+    return {method:'NW-inspired lag weighting, one query, latest lag',transform:'weighted-lags',extraInputs:0,rule:'sqrt(L * alpha)',bFixed:true,
+      b:NW_WIDTH,bLabel:String(NW_WIDTH),selection:'fixed',grid:[],
+      meanWeights:Array.from(meanWeights),meanFactors:Array.from(meanFactors),rows:n};
+  }
+  // The shared full-learning context supplies descriptive mean weights only.
+  // Each fit computes its actual lag weights from its own standardized lags.
+  function chooseAttention(ctx, tag, L, h, ts, build) {
+    const main = ctx.attentionMain;
+    if (main) {
+      const key = `${tag}|${L}|${h}`;
+      if (!main.cache.has(key)) { const { V, y } = build(main.ctx, main.tr); main.cache.set(key, chooseNW(V, y)); }
+      return main.cache.get(key);
+    }
+    let sum = 0; for (const t of ts) sum += t;
+    const key = `${tag}|${L}|${h}|${ts.length}|${ts[0]}|${ts[ts.length - 1]}|${sum}`;
+    const cache = ctx.attentionCache || (ctx.attentionCache = new Map());
+    if (!cache.has(key)) { const { V, y } = build(ctx, ts); cache.set(key, chooseNW(V, y)); }
+    return cache.get(key);
+  }
+  function stdLagWindows(c, ts, LB, h) { // the standardized lags of rowMaker (no selection), latest lag first, and targets
+    const S = c.S, mu = new Float64Array(LB), sd = new Float64Array(LB);
+    for (let k = 0; k < LB; k++) {
+      let s = 0; for (const t of ts) s += S[t - LB + 1 + k]; mu[k] = s / ts.length;
+      let v = 0; for (const t of ts) { const d = S[t - LB + 1 + k] - mu[k]; v += d * d; }
+      sd[k] = Math.sqrt(v / (ts.length - 1)) || 1;
+    }
+    return { V: ts.map(t => { const r = []; for (let k = LB - 1; k >= 0; k--) r.push((S[t - LB + 1 + k] - mu[k]) / sd[k]); return r; }),
+      y: ts.map(t => S[t + h]) };
+  }
+  E.nwWeights = nwWeights; E.chooseNW = chooseNW; E.NW_GRID = NW_GRID;
+
+  function rowMaker(ctx, trTs, LB, h, withTime, postAttentionScale = true) {
     const selection = selectedInputs(ctx, h);
     const lagNumbers = selection ? selection.lags.slice().sort((a, b) => b - a) : null;
     if (selection) LB = lagNumbers.length;
@@ -400,15 +465,31 @@
       explainedVariance = tot > 0 ? cum / tot : 0;
       P = vecs.slice(0, K);
     }
+    const att = attentionOn(ctx) && !selection ? chooseAttention(ctx, 'lags', LB, h, trTs, (c, rows) => stdLagWindows(c, rows, LB, h)) : null;
+    const attentionMu = att && postAttentionScale ? new Float64Array(LB) : null;
+    const attentionSd = att && postAttentionScale ? new Float64Array(LB) : null;
+    const gated = t => nwGate(lags(t).reverse(), 1).reverse();
+    if(attentionMu){
+      const identity=trTs.every(t=>{const x=lags(t),u=gated(t);return x.every((v,j)=>v===u[j]);});
+      if(identity)attentionSd.fill(1); // already standardized: avoid a second rounding-only transform
+      else {
+        for(const t of trTs){const r=gated(t);for(let j=0;j<LB;j++)attentionMu[j]+=r[j]/trTs.length;}
+        for(const t of trTs){const r=gated(t);for(let j=0;j<LB;j++)attentionSd[j]+=(r[j]-attentionMu[j])**2;}
+        for(let j=0;j<LB;j++)attentionSd[j]=Math.sqrt(attentionSd[j]/(trTs.length-1))||1;
+      }
+    }
     const f = t => {
-      let r = lags(t);
-      if (P) r = P.map(v => { let s = 0; for (let i = 0; i < LB; i++) s += v[i] * r[i]; return s; });
+      let r = att ? gated(t) : lags(t);
+      if(attentionMu)r=r.map((v,j)=>(v-attentionMu[j])/attentionSd[j]);
+      if (P) r = P.map(v => { let value = 0; for (let i = 0; i < LB; i++) value += v[i] * r[i]; return value; });
       return withTime ? r.concat(timeFeat(ctx, t + h)) : r;
     };
     f.k = K;
     f.inputCount = LB;
     f.state = { mu, sd, P, k: K };
+    if(att)Object.assign(f.state,{attentionMu,attentionSd});
     if (P) Object.assign(f.state, { explainedVariance, componentKeep: selection.keep });
+    if (att) f.state.attention = {...att,postStandardization:!!attentionMu};
     if (selection) Object.assign(f.state, { lags: lagNumbers, inputSelection: { method: selection.method, keep: selection.keep, pool: selection.pool } });
     return f;
   }
@@ -558,7 +639,7 @@
     name: 'ARTU (AR with tabulated coefficients)', family: 'Persistence', ref: BENCH,
     fit: (ctx, h, ts) => { // Algorithm 5, R = 0.05: (alpha, K) from rho(h), rho(2h); y = S y(t) - P y(t-h) + (1 + P - S) mean
       const S = ctx.S, x = fitSeries(ctx, ts, h), kb = mean(x), { K, alpha } = kalpha(acf(x, h), acf(x, 2 * h)), Su = alpha + K, P = alpha * K;
-      return fitted(t => Su * S[t] - P * (t - h >= 0 ? S[t - h] : kb) + (1 + P - Su) * kb, { Su, P, kb });
+      return fitted(t => Su * S[t] - P * (t - h >= 0 ? S[t - h] : kb) + (1 + P - Su) * kb, { Su, P, kb, alpha, K, rhoH: acf(x, h), rho2H: acf(x, 2 * h) });
     },
   };
 
@@ -628,47 +709,52 @@
     needs: (job, cfg) => cfg.annual && job.train.length < 5 * 365 * cfg.T
       ? `the average-year version (Eq. 6, "annual" ticked) needs five years of learning data (one year in every cross-validation fit), i.e. at least ${(5 * 365 * cfg.T).toLocaleString('en')} learning values; untick "annual" for the PAR of Eq. (4)` : '',
     fit: (ctx, h, ts) => {
-      const S = ctx.S, T = ctx.T, N = ctx.N, end = ts[ts.length - 1] + h, pmax = Math.min(2 * T, 48), Y = 365 * T;
-      const w = new Float64Array(N); let tmy = () => 0, annualProfile = null;
-      if (ctx.cfg.annual) { // TMY(d, h) over the years of the fit part
-        const tm = new Float64Array(Y), n = new Float64Array(Y);
-        for (let j = 0; j <= end; j++) { tm[j % Y] += S[j]; n[j % Y]++; }
-        annualProfile = tm.map((sum, j) => n[j] ? sum / n[j] : 0);
-        tmy = j => annualProfile[(ctx.pos ? ctx.pos(j) : j) % Y];
-      }
-      for (let j = 0; j < N; j++) w[j] = S[j] - tmy(j);
-      const W = [], order = [];
-      for (let k = 0; k < T; k++) {
-        const X = [], y = [];
-        const first = pmax + h - 1;
-        for (let j = first + ((k - first) % T + T) % T; j <= end; j += T) {
-          y.push(w[j]);
-          X.push(Array.from({ length: pmax }, (_, i) => w[j - h - i]));
+      const T=ctx.T,pmax=Math.min(2*T,48),{w,tmy,annualProfile,end}=parSeries(ctx,ts,h);
+      const weighted=attentionOn(ctx),sw=weighted?(sd1(Array.from(w.subarray(0,end+1)))||1):1;
+      const feature=(values)=>weighted?nwGateUnits(values,sw):values;
+      const W=[],order=[],meanWeights=new Float64Array(pmax);let weightRows=0;
+      for(let k=0;k<T;k++){
+        const X=[],y=[],first=pmax+h-1;
+        for(let j=first+((k-first)%T+T)%T;j<=end;j+=T){y.push(w[j]);X.push(Array.from({length:pmax},(_,i)=>w[j-h-i]));}
+        const n=y.length;let best=null;
+        for(let q=1;q<=Math.min(pmax,Math.max(1,Math.floor(n/4)));q++){
+          const A=weighted?X.map(row=>feature(row.slice(0,q))):X;
+          const phi=lstsq(A,y,q);if(!phi.rank)continue;
+          let rss=0;for(let i=0;i<n;i++){let estimate=0;for(let j=0;j<q;j++)estimate+=A[i][j]*phi[j];rss+=(y[i]-estimate)**2;}
+          const bic=Math.log(rss/n)+q*Math.log(n)/n;
+          if(!best||bic<best.bic)best={bic,q,phi:Float64Array.from(Array.prototype.slice.call(phi,0,q))};
         }
-        const n = y.length;
-        let best = null;
-        for (let q = 1; q <= Math.min(pmax, Math.max(1, Math.floor(n / 4))); q++) {
-          const phi = lstsq(X, y, q);
-          if (!phi.rank) continue;
-          let rss = 0;
-          for (let i = 0; i < n; i++) {
-            let estimate = 0;
-            for (let j = 0; j < q; j++) estimate += X[i][j] * phi[j];
-            rss += (y[i] - estimate) ** 2;
-          }
-          const bic = Math.log(rss / n) + q * Math.log(n) / n;
-          if (!best || bic < best.bic) best = { bic, phi: Float64Array.from(Array.prototype.slice.call(phi, 0, q)) };
-        }
-        W.push(best ? best.phi : new Float64Array(1)); order.push(best ? best.phi.length : 0); // all-zero phase (night): no LS solution, phi = 0
+        W.push(best?best.phi:new Float64Array(1));order.push(best?best.q:0);
+        if(weighted&&best)for(const row of X){const weights=nwWeights(row.slice(0,best.q).map(v=>v/sw),1);for(let j=0;j<best.q;j++)meanWeights[j]+=weights[j];weightRows++;}
       }
-      const f = t => {
-        const c = W[(t+h)%T];let value=0;
-        for(let i=0;i<c.length;i++)value+=c[i]*w[t-i];
-        return value+tmy(t+h);
-      };
-      f.orders=order;return fitted(f,{W,annualProfile,orders:order,strategy:'direct-par',horizon:h});
+      const f=t=>{const ph=(t+h)%T,c=W[ph],q=order[ph];let value=0;
+        const row=feature(Array.from({length:q},(_,i)=>w[t-i]));for(let j=0;j<q;j++)value+=c[j]*row[j];return value+tmy(t+h);};
+      f.orders=order;
+      const att=weighted?{method:'NW-inspired lag weighting',transform:'weighted-lags',extraInputs:0,rule:'sqrt(L * alpha)',b:1,bLabel:'1',selection:'fixed',windowByPhase:order.slice(),meanWeights:Array.from(meanWeights,v=>weightRows?v/weightRows:0),rows:weightRows}:null;
+      return fitted(f,{W,annualProfile,orders:order,strategy:'direct-par',horizon:h,lagPool:pmax,...(att?{attention:att,attentionScale:sw}:{})});
     },
   };
+
+  function parSeries(ctx, ts, h) { // PAR: series minus TMY(d, h) over the years of the fit part when "annual" is ticked
+    const S = ctx.S, N = ctx.N, end = ts[ts.length - 1] + h, Y = 365 * ctx.T;
+    const w = new Float64Array(N); let tmy = () => 0, annualProfile = null;
+    if (ctx.cfg.annual) {
+      const tm = new Float64Array(Y), n = new Float64Array(Y);
+      for (let j = 0; j <= end; j++) { tm[j % Y] += S[j]; n[j % Y]++; }
+      annualProfile = tm.map((sum, j) => n[j] ? sum / n[j] : 0);
+      tmy = j => annualProfile[(ctx.pos ? ctx.pos(j) : j) % Y];
+    }
+    for (let j = 0; j < N; j++) w[j] = S[j] - tmy(j);
+    return { w, tmy, annualProfile, end };
+  }
+  function armaSeries(ctx, ts, h) { // ARMA: mean of each phase removed (classical decomposition, Brockwell and Davis, Section 1.5.2)
+    const S = ctx.S, N = ctx.N, end = ts[ts.length - 1] + h, per = ctx.T >= 2 ? ctx.T : 1;
+    const sea = new Float64Array(per), cnt = new Float64Array(per);
+    for (let j = 0; j <= end; j++) { sea[j % per] += S[j]; cnt[j % per]++; }
+    for (let k = 0; k < per; k++) sea[k] = cnt[k] ? sea[k] / cnt[k] : 0;
+    const w = new Float64Array(N); for (let j = 0; j < N; j++) w[j] = S[j] - sea[j % per];
+    return { sea, w, end, per };
+  }
 
   M.arma = {
     name: 'ARMA(p, 1), Hannan–Rissanen, direct', family: 'Classical', usesInputs: true, ref: [REF + '/teaching/solar-forecasting-course/', 'Solar forecasting course: ARMA models'],
@@ -683,28 +769,26 @@
     fit: (ctx, h, ts, p) => {
       const requested=selectedInputs(ctx,h),selection=requested&&['mi','pacf'].includes(requested.method)?requested:null;
       const kept=selection?selection.lags:null;
-      const S = ctx.S, N = ctx.N, end = ts[ts.length - 1] + h, P = kept?Math.max(...kept):p.LB, per = ctx.T >= 2 ? ctx.T : 1;
-      const sea = new Float64Array(per), cnt = new Float64Array(per); // classical decomposition (Brockwell and Davis, Section 1.5.2): mean of each phase
-      for (let j = 0; j <= end; j++) { sea[j % per] += S[j]; cnt[j % per]++; }
-      for (let k = 0; k < per; k++) sea[k] = cnt[k] ? sea[k] / cnt[k] : 0;
-      const w = new Float64Array(N); for (let j = 0; j < N; j++) w[j] = S[j] - sea[j % per];
+      const N = ctx.N, P = kept?Math.max(...kept):p.LB, { sea, w, end, per } = armaSeries(ctx, ts, h); // classical decomposition: mean of each phase
       const x = Array.from(w.subarray(0, end + 1)), mu = 0;
       { // Direct HR for every job, including migrated moments jobs.
         const m = Math.max(20, P + 1), Rm = new Float64Array(m + 1); for (let k = 0; k <= m; k++) Rm[k] = k ? acf(x, k) : 1;
         const Am = new Float64Array(m * m), bm = new Float64Array(m); for (let i = 0; i < m; i++) { bm[i] = Rm[i + 1]; for (let j = 0; j < m; j++) Am[i * m + j] = Rm[Math.abs(i - j)]; }
         const al = solveSym(Am, m, bm, m) || new Float64Array(m), z = new Float64Array(N);
         for (let j = m; j < N; j++) { let s = w[j]; for (let i = 0; i < m; i++) s -= al[i] * w[j - 1 - i]; z[j] = s; }
-        const rows = [], ys = [];
-        for (let t = m; t + h <= end; t++) {
-          const row = kept ? kept.map(lag => w[t + 1 - lag]) : Array.from({length:P},(_,i)=>w[t-i]);
-          row.push(z[t]); rows.push(row); ys.push(w[t+h]);
-        }
+        const weighted=attentionOn(ctx)&&!kept,sw=weighted?(sd1(x)||1):1;
+        const feature=t=>{
+          const raw=kept?kept.map(lag=>w[t+1-lag]):Array.from({length:P},(_,i)=>w[t-i]);
+          return weighted?nwGateUnits(raw,sw):raw;
+        };
+        const rows=[],ys=[];
+        for(let t=m;t+h<=end;t++){const row=feature(t);row.push(z[t]);rows.push(row);ys.push(w[t+h]);}
         const count=kept?kept.length:P,c=lstsq(rows,ys,count+1),phi=new Float64Array(P);
         if(kept)kept.forEach((lag,i)=>{phi[lag-1]=c[i];});else for(let i=0;i<P;i++)phi[i]=c[i];
-        const th=c[count]; // direct regression coefficient: not an invertible-MA parameter
-        const f=t=>{let value=th*z[t];for(let i=0;i<P;i++)value+=phi[i]*w[t-i];return value+sea[(t+h)%per];};
+        const th=c[count],f=t=>{const row=feature(t);let value=th*z[t];for(let j=0;j<count;j++)value+=c[j]*row[j];return value+sea[(t+h)%per];};
         f.theta=th;
-        return fitted(f,{phi,sea,innovation:z[end],signTheta:th,strategy:'direct-hr',horizon:h,longAR:al,hrOrder:m,
+        const att=weighted?chooseAttention(ctx,'arma',P,h,ts,(cc,rr)=>{const a=armaSeries(cc,rr,h),scale=sd1(Array.from(a.w.subarray(0,a.end+1)))||1,V=[];for(let t=m;t+h<=a.end;t++)V.push(Array.from({length:P},(_,i)=>a.w[t-i]/scale));return {V,y:[]};}):null;
+        return fitted(f,{phi,sea,innovation:z[end],signTheta:th,strategy:'direct-hr',horizon:h,longAR:al,hrOrder:m,...(att?{attention:att,attentionScale:sw}:{}),
           ...(selection?{selectedLags:kept.slice(),selectionMethod:selection.method,selectionKeep:selection.keep}:{})});
       }
     },
@@ -727,17 +811,18 @@
         if (i === ctx.Ntr - 1) state = { a1, a2, deltas: d.slice(i - tau + 1, i + 1), sigmas: sg.slice(i - p + 1, i + 1) };
       }
       const zr = j => S[j] / s, zi = j => sg[j];
+      const cts = ts.filter(t => t - p + 1 >= 1);
+      const att=attentionOn(ctx)?chooseAttention(ctx,'complexar',p,h,ts,(cc,rr)=>{const sc=sd1(fitSeries(cc,rr,h))||1,rows=rr.filter(t=>t-p+1>=1);return {V:rows.map(t=>Array.from({length:p},(_,j)=>cc.S[t-j]/sc)),y:[]};}):null,q=p;
+      const feat=t=>{const r=Array.from({length:p},(_,j)=>zr(t-j)),im=Array.from({length:p},(_,j)=>zi(t-j));
+        if(att){const a=nwWeights(r,1),uniform=a.every(v=>v===a[0]);for(let j=0;j<p;j++){const factor=uniform?1:Math.sqrt(p*a[j]);r[j]*=factor;im[j]*=factor;}}
+        return {r,i:im};};
       const rows = [], targets = [];
-      for (const t of ts) {
-        if (t - p + 1 < 1) continue;
-        rows.push({r: Array.from({length:p},(_,i)=>zr(t-i)), i: Array.from({length:p},(_,i)=>zi(t-i))});
-        targets.push({r:zr(t+h), i:zi(t+h)});
-      }
-      const c = complexLeastSquares(rows, targets, p), floor = 0.05 * (mean(Array.from(sg.subarray(1, x.length))) || 1);
-      const zhat = t => { let r = 0, im = 0; for (let i = 0; i < p; i++) { const u = zr(t - i), v = zi(t - i); r += c.r[i] * u - c.i[i] * v; im += c.r[i] * v + c.i[i] * u; } return [r, im]; };
+      for (const t of cts) { rows.push(feat(t)); targets.push({r:zr(t+h), i:zi(t+h)}); }
+      const c = complexLeastSquares(rows, targets, q), floor = 0.05 * (mean(Array.from(sg.subarray(1, x.length))) || 1);
+      const zhat = t => { const z = feat(t); let r = 0, im = 0; for (let i = 0; i < q; i++) { const u = z.r[i], v = z.i[i]; r += c.r[i] * u - c.i[i] * v; im += c.r[i] * v + c.i[i] * u; } return [r, im]; };
       const f = t => zhat(t)[0] * s;
       f.scale = t => Math.max(Math.abs(zhat(t)[1]), floor) * s;
-      return fitted(f, { ...state, c, floor, s, tau, p, ridge:0, estimator:'unregularized-complex-least-squares' });
+      return fitted(f, { ...state, c, floor, s, tau, p, ridge:0, estimator:'unregularized-complex-least-squares', ...(att ? { attention: att } : {}) });
     },
   };
   // QA extension: MI/PACF complex lags, or PCA fitted on real level lags only.
@@ -998,6 +1083,128 @@
     return c;
   }
 
+  // Experimental direct analogue predictor. Brath et al. (2002), Eqs. (5)-(6).
+  // FrugalCast adaptations: k = Size BEFORE reduction; shared preparation,
+  // fold-fitted standardized features/clock inputs, temporal CV and common bands.
+  M.knn = {
+    name: 'kNN analogues', family: 'Classical',
+    usesInputs: true, isKNN: true,
+    ref: ['https://doi.org/10.5194/hess-6-627-2002', 'Nearest neighbours: published method'],
+    fit: (ctx, h, ts, p) => {
+      const k = p.LB;
+      if (!Number.isInteger(k) || k < 1) throw new Error('kNN: input size and neighbour count must be positive integers.');
+      if (ts.length < k) throw new Error(`kNN: ${k} neighbours requested but only ${ts.length} learning windows are available.`);
+      // Refit supervised reduction inside a validation prefix, never using its labels.
+      let context = ctx;
+      const method = selectedInputs(ctx, h)?.method;
+      if (method === 'mi' || method === 'pacf') {
+        context = { ...ctx, cfg: { ...ctx.cfg } };
+        prepareInputSelection({ cfg: context.cfg, models: ['knn'] }, context);
+      }
+      const row = rowMaker(context, ts, p.LB, h, true, false), first = row(ts[0]), d = first.length;
+      const X = new Float64Array(ts.length * d), target = new Float64Array(ts.length);
+      for (let i = 0; i < ts.length; i++) {
+        if (ts[i] + h >= ctx.Ntr) throw new Error('kNN: a neighbour target lies outside the fit prefix.');
+        const x = i ? row(ts[i]) : first;
+        if (x.some(v => !Number.isFinite(v)) || !Number.isFinite(ctx.S[ts[i] + h])) throw new Error('kNN: non-finite learning inputs or targets.');
+        X.set(x, i * d); target[i] = ctx.S[ts[i] + h];
+      }
+      // Difference before centring avoids creating unequal distances at exact
+      // midpoints. It is algebraically the same standardized Euclidean metric.
+      // Keep PCA in its projected coordinates; no metric tolerance is introduced.
+      const useDifference = !row.state.P && !row.state.attention, source = ctx.raw || ctx.S;
+      const lagIDs = row.state.lags || Array.from({length:p.LB},(_,j)=>p.LB-j);
+      const uncentered = t => {
+        const values = row(t);
+        for(let j=0;j<lagIDs.length;j++) {
+          const index=t-lagIDs[j]+1;
+          values[j]=source[index]-(ctx.prof ? ctx.prof[index%ctx.prof.length] : 0);
+        }
+        return values;
+      };
+      const distanceScale = Array.from({length:d},(_,j)=>j<lagIDs.length ? row.state.sd[j]*(ctx.scale||1) : 1);
+      const distanceBank = X; // reuse the sole bank allocation
+      if(useDifference) for(let i=0;i<ts.length;i++)distanceBank.set(uncentered(ts[i]),i*d);
+      function neighbours(t) {
+        const query = useDifference ? uncentered(t) : row(t), distances = [], indexes = [];
+        if (query.some(v => !Number.isFinite(v))) throw new Error('kNN: non-finite query inputs.');
+        // A max heap retains only the best k rows. Equal distances keep older rows.
+        const worse = (a, b) => distances[a] > distances[b] || (distances[a] === distances[b] && indexes[a] > indexes[b]);
+        const swap = (a,b) => { [distances[a], distances[b]] = [distances[b], distances[a]]; [indexes[a], indexes[b]] = [indexes[b], indexes[a]]; };
+        for (let i = 0; i < ts.length; i++) {
+          if ((i & 1023) === 0 && p.stop?.()) throw new Error('kNN: stopped by user.');
+          let distance = 0;
+          for (let j = 0; j < d; j++) {
+            const delta = (query[j] - distanceBank[i*d+j])/(useDifference ? distanceScale[j] : 1); distance += delta*delta;
+            if (distances.length === k && distance > distances[0]) break;
+          }
+          if (!Number.isFinite(distance)) throw new Error('kNN: squared distance overflow; rescale the input series.');
+          if (distances.length < k) {
+            distances.push(distance); indexes.push(i);
+            let a = indexes.length - 1;
+            while (a > 0) { const b = (a-1) >> 1; if (!worse(a,b)) break; swap(a,b); a=b; }
+          } else if (distance < distances[0] || (distance === distances[0] && i < indexes[0])) {
+            distances[0] = distance; indexes[0] = i;
+            let a = 0;
+            while (true) { let b = a*2+1; if (b >= k) break;
+              if (b+1 < k && worse(b+1,b)) b++;
+              if (!worse(b,a)) break; swap(a,b); a=b;
+            }
+          }
+        }
+        const order = indexes.map((i,j) => ({ index:i, distance:distances[j] }))
+          .sort((a,b) => a.distance-b.distance || a.index-b.index);
+        return { indexes: order.map(v=>v.index), issues: order.map(v=>ts[v.index]), squaredDistances: order.map(v=>v.distance) };
+      }
+      const f = t => {
+        const found = neighbours(t);
+        const firstTarget = target[found.indexes[0]];
+        if (found.indexes.every(i => target[i] === firstTarget)) return firstTarget;
+        let value = 0; for (const i of found.indexes) value += target[i] / k;
+        if (!Number.isFinite(value)) throw new Error('kNN: forecast overflow.');
+        return value;
+      };
+      f.neighbours = neighbours;
+      return fitted(f, { row:row.state, distanceBank, distanceScale, useDifference, target, issues:ts.slice(), k, dimension:d,
+        history: Math.max(...(row.state.lags || Array.from({length:p.LB},(_,j)=>j+1))),
+        strategy:'direct-knn', horizon:h, metric:'squared-euclidean', weights:'uniform',
+        tieBreak:'older fit row first', neighboursEqual:'Size before reduction' });
+    },
+    run: (ctx, h, smp, clip, progress, stop) => {
+      const selection = selectedInputs(ctx,h);
+      const sizes = selection ? [selection.pool] : ctx.cfg.opt.inputs ? ctx.cfg.lbOpts : [ctx.cfg.lbFixed];
+      let best = null; const tried = [], rejected = [];
+      for (const LB of sizes) {
+        if (!Number.isInteger(LB) || LB < 1) throw new Error('kNN: input size must be a positive integer.');
+        const available = Math.min(...smp.folds.map(f=>f.fitTs.length));
+        if (LB > available) { rejected.push({inputs:LB, neighbours:LB, why:`only ${available} fit windows in the shortest validation prefix`}); continue; }
+        const residuals = [], statistics = [];
+        for (const {a,b,fitTs,context,errorAt} of smp.folds) {
+          const predictor = M.knn.fit(context,h,fitTs,{LB,stop});
+          let ss=0, bias=0, count=0;
+          for(let i=a;i<b;i++) {
+            const e=errorAt(smp.tr[i],predictor(smp.tr[i])); residuals.push(e);
+            if(keepCV(smp,i)){ss+=e*e;bias+=e;count++;}
+          }
+          statistics.push(foldStats(ss,bias,count,ctx.scale));
+        }
+        const cv = mean(statistics.filter(f=>f.n).map(f=>f.rmse/ctx.scale));
+        tried.push({inputs:LB,neighbours:LB,cv,cvFolds:statistics});
+        if(Number.isFinite(cv) && (!best || cv < best.cv)) best={LB,cv,residuals,statistics};
+        progress?.();
+      }
+      if(!best) throw new Error('kNN: no feasible input size with k = Size; reduce Size or provide more learning values.');
+      const f=M.knn.fit(ctx,h,smp.tr,{LB:best.LB,stop});
+      return {tried, pred:smp.te.map(t=>clip(f(t))),resid:best.residuals,cv:best.cv,cvFolds:best.statistics,
+        fittedState:f.state,nparams:0,chosen:{...chosenInputDetails(ctx,h,f.state.row),inputs:best.LB,
+          retainedLagCoordinates:f.state.row.k,
+          neighbours:best.LB,neighboursEqual:'Size before reduction',metric:'squared-euclidean',weights:'uniform',
+          featureDimension:f.state.dimension,trainingWindows:smp.tr.length,
+          ...(rejected.length ? {rejectedCandidates:rejected} : {})}};
+    }
+  };
+
+
   // ---------- running one model on one horizon ----------
 
   /* models without inputs; `grid` (if any) searched by CV; a predictor with .scale(t) gives scaled intervals (residual / scale) */
@@ -1006,6 +1213,23 @@
     n, rmse: n ? Math.sqrt(sum / n) * scale : null, bias: n ? -bias / n * scale : null,
   });
   const keepCV = (smp, i) => !smp.cvKeep || smp.cvKeep[i] === 1;
+  // plainState: copy of a fitted state with typed arrays as plain arrays and no functions or contexts, for the JSON export (2026-12-02)
+  function plainState(s, depth = 0) {
+    if (s == null || depth > 8) return null;
+    if (typeof s === 'number' || typeof s === 'string' || typeof s === 'boolean') return s;
+    if (typeof s === 'function') return undefined;
+    if (ArrayBuffer.isView(s)) return Array.from(s);
+    if (Array.isArray(s)) return s.map(v => plainState(v, depth + 1));
+    if (typeof s === 'object') { if (s.cfg && s.S) return undefined; const o = {}; for (const k of Object.keys(s)) { const v = plainState(s[k], depth + 1); if (v !== undefined) o[k] = v; } return o; }
+    return undefined;
+  }
+  // kNN: the bank of learning windows (one row per learning issue time) is rebuilt from the learning series with row.mu and row.sd,
+  // so it is not copied (about 1 MB for 10k values); its size is given instead
+  function exportState(id, s) {
+    const o = plainState(s);
+    if (id === 'knn' && o) { o.bankRows = o.issues ? o.issues.length : null; o.firstIssue = o.issues?.[0] ?? null; o.lastIssue = o.issues?.at(-1) ?? null; delete o.distanceBank; delete o.target; delete o.issues; }
+    return o;
+  }
   function runSimple(ctx, m, h, smp, clip) {
     const tr = smp.tr, grid = m.grid ? m.grid(ctx, h) : [{}];
     let best = null; const tried = [];
@@ -1433,7 +1657,7 @@
     const { center: m0, scale: s0, origNonneg, clip: clipO } = ctx;
     cfg.lbOpts = cfg.lbOpts || E.inputOptions(cfg.T);
     const clip = (cfg.clip !== false && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
-    const out = { horizons: [], skipped: [], nonneg: origNonneg, prep: { mean: m0, sd: s0, profile: ctx.prof ? Array.from(ctx.prof) : undefined } };
+    const out = { horizons: [], skipped: [], nonneg: origNonneg, prep: { mean: m0, sd: s0, profile: ctx.prof ? Array.from(ctx.prof) : undefined, preparedNonneg: ctx.nonneg, learningTrimmed: gapTrim } };
     if(cfg.armaMethod==='moments'&&job.models.includes('arma'))out.migrationNotes=['moments retired in 1.5.1, HR direct used'];
     const warnings=E.modelWarnings(job);if(warnings.length)out.modelWarnings=warnings;
     if (inputSelections.has(cfg)) out.inputSelection = Array.from(inputSelections.get(cfg), ([h, value]) => ({ h, ...value }));
@@ -1499,12 +1723,15 @@
       if (!smp.te.length && !hooks.capture) throw new Error(`Horizon ${h}: the forecast series is too short to score anything at this horizon.`);
       smp.folds = E.purgedFolds(smp.tr, h, cfg.folds).map(({ a, b, fitEnd }) => {
         const fitTs = smp.tr.slice(0, fitEnd);
-        const context = preparedContext(Sorig, fitTs[fitEnd - 1] + h + 1, cfg);
+        const context = preparedContext(Sorig, fitTs[fitEnd - 1] + h + 1, cfg, ctx.Ntr);
         // One common unit for CV comparison and interval calibration, even with per-fold preparation.
         const errorAt = (t, prediction) => (Sorig[t + h] - context.toOriginal(prediction, t + h)) / s0;
         return { a, b, fitEnd, fitTs, context, errorAt };
       });
       if (!smp.folds.length) throw new Error(`Horizon ${h}: not enough learning samples for purged cross-validation; paste a longer learning series.`);
+      if (attentionOn(ctx)) { // fixed b=1; common context supplies descriptive mean weights
+        const shared = { ctx, tr: smp.tr, cache: new Map() }; ctx.attentionMain = shared; for (const fold of smp.folds) fold.context.attentionMain = shared;
+      }
       // solar series, cvOn 'day': validation RMSE (choice of the settings) on observed learning targets > 0 only;
       // causal, the learning targets are known when the settings are chosen; residuals for the intervals keep every target
       const isDay = sol && sol.mask ? (t => sol.mask.day[t]) : (t => Sorig[t] > 0); // t = index of the target in the series
@@ -1533,6 +1760,7 @@
         pitSpan: (v, j) => bd.pitSpan(v, pick[j]), notes: bd.notes,
       } : bd;
       const night = !sol || sol.night === 'none' ? null : sol.mask ? Uint8Array.from(smp.te, t => sol.mask.night[t + h]) : Uint8Array.from(y, v => (v === 0 ? 1 : 0));
+      if (night) H.night = Array.from(night); // 1 = night target (forecast and limits 0), exported for reuse outside FrugalCast
       // the persistence reference follows the same rule, so that NICE compares like with like on every hour
       const persAll = night ? pers.map((v, i) => (night[i] ? 0 : v)) : pers;
       const sy = sub(y), sp = sub(persAll);
@@ -1542,7 +1770,7 @@
         const cfgN = Object.assign({}, cfg, { prep: 'none' }), ctxN = preparedContext(Sorig, ctx.Ntr, cfgN);
         raw = { ctx: ctxN, clip: (cfg.clip !== false && ctxN.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v),
           smp: Object.assign({}, smp, { folds: smp.folds.map(f => {
-            const context = preparedContext(Sorig, f.fitTs[f.fitEnd - 1] + h + 1, cfgN);
+            const context = preparedContext(Sorig, f.fitTs[f.fitEnd - 1] + h + 1, cfgN, ctx.Ntr);
             return Object.assign({}, f, { context, errorAt: (t, prediction) => (Sorig[t + h] - context.toOriginal(prediction, t + h)) / s0 });
           }) }) };
       }
@@ -1552,6 +1780,7 @@
         const tick = () => { done += step; hooks.progress && hooks.progress(Math.min(1, done / total), `${m.name}, horizon ${h}`); };
         let r; const useRaw = raw && m.rawOnly, mctx = useRaw ? raw.ctx : ctx;
         if (m.isELMv || m.isELM) r = runELM(ctx, m, h, smp, clip, tick, hooks.stop);
+        else if (m.isKNN) r = M.knn.run(ctx, h, smp, clip, tick, hooks.stop);
         else if (m.usesInputs) r = runAR(ctx, m, h, smp, clip, tick);
         else { r = useRaw ? runSimple(raw.ctx, m, h, raw.smp, raw.clip) : runSimple(ctx, m, h, smp, clip); tick(); }
         // back to the units of the series (residuals scaled by s0; scaled residuals of complex AR stay unitless, their scale is mapped)
@@ -1586,7 +1815,7 @@
           tried: (r.tried || []).map(o => Object.assign({}, o, { cvRmse: o.cv * s0 })), cvDen: cvNormal.value, cvFolds: r.cvFolds,
           cvRmse: r.cv * s0, score: scores(sy, sub(r.pred), sp, sbd, cfg.norm, cfg.qlo, cfg.qhi), resid: { lo: bd.rlo, hi: bd.rhi, n: cres.length },
           scoreAll: pick ? scores(y, r.pred, persAll, bd, cfg.norm, cfg.qlo, cfg.qhi) : undefined, night: night ? night.reduce((a, b) => a + b, 0) : 0,
-          interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null };
+          interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null, fitted: exportState(id, r.fittedState), bandOffsets: bd0.offsets }; // fitted parameters (2026-12-02, Cyril: rerun outside FrugalCast); forecasts unchanged
       }
       H.persistence = scores(sy, sp, sp, band(sp, [0], cfg.qlo, cfg.qhi, v => v, 'gaussian'), cfg.norm, cfg.qlo, cfg.qhi);
       out.horizons.push(H);

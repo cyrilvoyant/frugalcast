@@ -1,0 +1,112 @@
+[
+  {
+    "series": "ghi",
+    "model": "persistence",
+    "n": 5222,
+    "nrmse": 0.39137673526535,
+    "nice2": 1,
+    "picp": 0.8031405591727308,
+    "target": 0.8,
+    "crps": 41.64075946752095,
+    "totalJobSeconds": 3.0198728,
+    "chosen": {}
+  },
+  {
+    "series": "ghi",
+    "model": "blendls",
+    "n": 5222,
+    "nrmse": 0.29864481916740354,
+    "nice2": 0.7630622677787042,
+    "picp": 0.8523554193795481,
+    "target": 0.8,
+    "crps": 37.94682763575227,
+    "totalJobSeconds": 3.0198728,
+    "chosen": {}
+  },
+  {
+    "series": "ghi",
+    "model": "par",
+    "n": 5222,
+    "nrmse": 0.23293741757272912,
+    "nice2": 0.5951744101876664,
+    "picp": 0.8500574492531597,
+    "target": 0.8,
+    "crps": 34.799368532732736,
+    "totalJobSeconds": 3.0198728,
+    "chosen": {
+      "orders p(h)": "1 to 26, median 6"
+    }
+  },
+  {
+    "series": "ghi",
+    "model": "elm",
+    "n": 5222,
+    "nrmse": 0.23129917371836442,
+    "nice2": 0.5909885613449803,
+    "picp": 0.7931826886250479,
+    "target": 0.8,
+    "crps": 35.843015831832886,
+    "totalJobSeconds": 3.0198728,
+    "chosen": {
+      "inputs": 6,
+      "neurons": 50,
+      "ridge": 0.000001,
+      "candidate": 2
+    }
+  },
+  {
+    "series": "edf",
+    "model": "persistence",
+    "n": 2089,
+    "nrmse": 0.07072336156591366,
+    "nice2": 1,
+    "picp": 0.6974629009095261,
+    "target": 0.8,
+    "crps": 6.004297672754334,
+    "totalJobSeconds": 4.5268696,
+    "chosen": {}
+  },
+  {
+    "series": "edf",
+    "model": "blendls",
+    "n": 2089,
+    "nrmse": 0.04565354756663091,
+    "nice2": 0.6455228732882294,
+    "picp": 0.742939205361417,
+    "target": 0.8,
+    "crps": 5.231402577497352,
+    "totalJobSeconds": 4.5268696,
+    "chosen": {}
+  },
+  {
+    "series": "edf",
+    "model": "par",
+    "n": 2089,
+    "nrmse": 0.03476446542756194,
+    "nice2": 0.4915556141256338,
+    "picp": 0.6539013882240307,
+    "target": 0.8,
+    "crps": 4.282867179999967,
+    "totalJobSeconds": 4.5268696,
+    "chosen": {
+      "orders p(h)": "3 to 37, median 25"
+    }
+  },
+  {
+    "series": "edf",
+    "model": "elm",
+    "n": 2089,
+    "nrmse": 0.05562696855833198,
+    "nice2": 0.7865430506507817,
+    "picp": 0.6486357108664432,
+    "target": 0.8,
+    "crps": 7.303496676156274,
+    "totalJobSeconds": 4.5268696,
+    "chosen": {
+      "inputs": 6,
+      "neurons": 50,
+      "ridge": 0.000001,
+      "candidate": 4
+    }
+  }
+]

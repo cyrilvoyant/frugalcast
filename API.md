@@ -38,8 +38,8 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | `learn` | array of numbers (or one string, one value per line) | Learning series: at most **50,000** values in a job file or link (10,000 when pasted by hand). Fits, choices of settings and intervals all come from it. |
 | `forecast` | array of numbers | Series to forecast: at most **50,000** values in a job file or link (10,000 when pasted by hand). It follows `learn` directly, with the same time step. It supplies the observed targets for evaluation. At each forecast origin, test values already observed can also be used as inputs; future values are not used. |
 | `period` | whole number of steps, or `"none"` | Steps per period (24 for hourly data with a daily cycle). `"none"`: no clock inputs; cyclic models are set aside. |
-| `weekly` | true / false | Day of the week (1 to 7, counted from the first day of the learning series; sine and cosine) as two extra inputs of the AR and the ELMs (needs a period of one day; the learning series holds whole weeks). |
-| `annual` | true / false | Day of the year (sine and cosine) as two extra inputs of the AR and the ELMs; the PAR works on the gap to the average year (mean of each hour of each calendar day over the years; TMY in the paper, Eq. 6). Needs one period = one day and at least one year of learning data (5 for the PAR); a job that asks for it otherwise is refused. |
+| `weekly` | true / false | Day of the week (1 to 7, counted from the first day of the learning series; sine and cosine) as two extra inputs of AR, kNN and the ELMs (needs a period of one day; the learning series holds whole weeks). |
+| `annual` | true / false | Day of the year (sine and cosine) as two extra inputs of AR, kNN and the ELMs; the PAR works on the gap to the average year (mean of each hour of each calendar day over the years; TMY in the paper, Eq. 6). Needs one period = one day and at least one year of learning data (5 for the PAR); a job that asks for it otherwise is refused. |
 | `horizon` | 1 to 100 | Lead time in steps (lags). |
 | `models` | exactly 4 ids | See § 4. |
 | `search` | `inputs`, `neurons`, `ridge`, `smooth`: true / false | Settings chosen by temporal cross-validation; `ridge: true` means λ of the ELM ridge by generalised cross-validation (GCV, Golub, Heath and Wahba 1979) in each fit. A searched setting cannot also be fixed. |
@@ -47,15 +47,15 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | `fixed.neurons` | 10, 50, 100, 500 | Hidden neurons of the ELMs (nearest value). |
 | `fixed.ridge` | 1e-6 | Ridge λ when it is not chosen by GCV (only value). |
 | `fixed.activation` | sigmoid, tanh, relu, sine, gaussian | ELM activation. |
-| `pca` | true / false | PCA of the inputs, keeping 95 % of the variance. |
+| `pca` | true / false | PCA of the standardized lags: round(keep × L / 100) components, with L the number of lags and keep the percentage (95 by default). The percentage sets the number of components, not a share of variance; the explained variance is reported. |
 | `interval` | `{kind, coverage}` or `{kind, lower, upper}` | `kind`: conformal (default, non-parametric signed-error ranks, asymmetric) or gaussian (separate distributional assumption). [Conformal prediction explained](https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/). `coverage` in % (10–99), or explicit `lower` and `upper` levels in % for asymmetric signed-error intervals. `coverage` uses balanced tail levels with the chosen mode (asymmetric by default). |
 | `interval.mode` | asymmetric (default), symmetric | Selects signed-error or absolute-error calibration. Saved and shared jobs record it explicitly. `mode: "symmetric"` uses `coverage`; explicit lower/upper levels require asymmetric mode. |
 | `interval.perPhase` | true (default) / false | Conformal ranks of errors at the same phase of the period. Width can vary with phase. Needs a period. Fewer than 20 errors or insufficient ranks for the bounds/99 centiles trigger a reported fallback to global errors. Climatology always uses a global interval. |
-| `prep` | none, center, standard, profile | Centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs `period` ≥ 2). Outputs come back in the original units. Persistence and climatology always use the series as it is. |
+| `prep` | none, center, standard, profile | Centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs `period` ≥ 2). Outputs come back in the original units. Persistence and climatology use the raw series with profile removal; their forecasts are unchanged after reversing centring or scaling. |
 | `norm` | mean, sd, none | Divisor of the normalized errors (nRMSE, nMAE…). Normalized errors are fractions: 0.22, not 22 %. |
 | `clip` | true (default) / false | Set forecasts and limits below 0 to 0, when the learning series has no negative value. For GHI, GTI or PV, keep every hour (a regular grid is needed) and see `solar`. |
 | `label` | text | Shown above the data. |
-| `solar` | `{scoreOn, cvOn}` or null | Nonnegative solar series (GHI, GTI, PV). `scoreOn: "day"` (default) evaluates positive observed targets only. `"all"` evaluates all observed targets. Where the observed target is 0 (night), the forecast, its limits and its centiles are written as 0, and so is the persistence reference: **not causal**, a retrospective view. In prospective use, filtering the night is the user's job (sun position, outside the tool). Scores on positive targets do not depend on this rule; `"all"` includes the zeroed night and is optimistic. `cvOn: "day"` uses positive validation targets and skips empty folds in the selection mean, falling back to all targets if no fold qualifies. `cvOn: "all"` is the default. Calibration always uses all validation errors of folds 2 to 4. Preserve the regular time grid. |
+| `solar` | `{scoreOn, cvOn, night, lat, lon, start, startTest, stamp}` or null | Nonnegative solar series (GHI, GTI, PV). `night` sets the night rule (protocol § 5). `"sun"`: night = sun below the horizon at the start, centre and end of the step, from `lat` and `lon` (degrees, north and east positive), `start` (UTC time of the first learning value), `startTest` (UTC time of the first value to forecast, needed when it was taken later) and `stamp` (`start` (default), `centre` or `end` of the step); known in advance, so causal. `"observed"` (default when `night` is absent): where the observed target is 0, the forecast, its limits and its centiles are written as 0, and so is the persistence reference: **not causal**, a retrospective view. `"none"`: forecasts kept as computed. `scoreOn: "day"` (default) evaluates daytime targets only: sun higher than 5° with `"sun"`, positive observed targets otherwise. `"all"` evaluates all observed targets. Scores on positive targets do not depend on this rule; `"all"` includes the zeroed night and is optimistic. `cvOn: "day"` uses positive validation targets and skips empty folds in the selection mean, falling back to all targets if no fold qualifies. `cvOn: "all"` is the default. Intervals use the validation errors of folds 2 to 4; the global group (used without phases, by climatology and by phases with too few errors) keeps only the errors of daytime targets, or all of them when there is none. Preserve the regular time grid. |
 
 ## 2. Two ways to send it
 
@@ -90,51 +90,89 @@ Button **Open file**, or drop the `.json` file on the page. **Save file** writes
 
 ### Automation
 
-The page does not take jobs from other websites or pages (no `?job=` address, no `postMessage`): it is meant to be used by a person. To automate forecasts (scheduled runs, saved models, several horizons, forecasts of the future, all 30 models, no size limit), use **FrugalCast Local**, the Windows kit (free key).
+The page does not take jobs from other websites or pages (no `?job=` address, no `postMessage`): it is meant to be used by a person. To automate forecasts (scheduled runs, saved models, several horizons, forecasts of the future, the available models, no size limit), use **FrugalCast Local**, the Windows kit (free key).
 
 ## 3. The results
 
-**Download JSON** gives:
+**Download JSON** gives one file (format `frugalcast-results/2`, version 1.6.0) that holds everything needed to check the run and to recompute every forecast **outside FrugalCast**:
 
 ```json
 {
-  "format": "frugalcast-results/1",
-  "tool": "FrugalCast", "url": "https://frugalcast.cyrilvoyant.com/",
-  "cite": "Voyant, C. (2026). FrugalCast: …",
-  "settings": { "period": 24, "horizon": 1, "models": ["cliper", "artu", "arma", "elm"] },
-  "horizon": 1,
-  "step": [1, 2, 3],
-  "observed": [530.2, 541.7, 538.0],
+  "format": "frugalcast-results/2",
+  "tool": "FrugalCast", "url": "https://frugalcast.cyrilvoyant.com/", "cite": "Voyant, C. (2026). FrugalCast: …",
+  "settings": { "format": "frugalcast-job/1", "period": 24, "models": ["ar", "knn", "arma", "elm"], "learn": [], "forecast": [] },
+  "engineSettings": { "T": 24, "horizon": 1, "prep": "none", "act": "sigmoid", "lbFixed": 6, "nhFixed": 50 },
+  "horizon": 1, "step": [1, 2, 3], "issue": [9983, 9984, 9985], "observed": [530.2, 541.7, 538.0], "night": [0, 0, 1],
+  "preparation": { "method": "none", "mean": 0, "sd": 1, "profile": null, "clip": {}, "forward": "…", "back": "…" },
   "models": {
-    "artu": { "name": "ARTU", "forecast": [], "lower": [], "upper": [],
-              "score": { "rmse": 0, "nrmse": 0, "r2": 0, "nice1": 0, "picp": 0, "crps": 0 },
-              "chosen": {} }
+    "ar": { "name": "AR (least squares)", "forecast": [], "lower": [], "upper": [],
+            "score": { "rmse": 0, "nrmse": 0, "r2": 0, "nice2": 0, "picp": 0, "crps": 0 }, "chosen": {},
+            "fitted": { "model": "ar", "protocol": "https://frugalcast.cyrilvoyant.com/protocol#model-ar", "horizon": 1,
+                        "data": "y = prepared series (see preparation)", "forecast": "y_hat(t + h) = b_0 + sum_j b_j x_j(t, h)",
+                        "inputs": { "vector": ["lag 6", "…", "lag 1", "sin phase", "cos phase"], "standardisation": { "mu": [], "s": [] } },
+                        "parameters": { "b_0": { "value": 0, "meaning": "intercept", "unit": "units of the prepared series y" }, "b": { "value": [] } } },
+            "intervals": { "formula": "lower = clip(forecast + lo[k]), upper = clip(forecast + hi[k]), k = (t + h) mod T", "offsets": [ { "lo": -40.1, "hi": 35.2 } ] } }
   },
   "skipped": [{ "id": "par", "why": "needs a period" }]
 }
 ```
 
-The `settings` object holds the full settings (§ 1). `score` holds all the metric keys: rmse, nrmse, mae, nmae, mbe, nmbe, maxae, r2, r, nice1, nice2, nice3, niceS, picp, ace, mil, nmil, wink, crps, ncrps.
+**The two saves coincide.** `settings` is exactly the file of **Save file** (`frugalcast-job/1`, § 1), frozen at the Run click, with the two series when "Include my series" is ticked. **Open file** reads a results file back as a job (it takes its `settings`). `engineSettings` holds the same settings in the form the engine uses (`T`, `prep`, `act`…), plus the horizon.
 
-`step` is the index in the series to forecast (1 = first value). At horizon h, the first forecast is issued from the last learning observation and targets step h. `chosen` gives the settings picked by cross-validation. `score` uses the selected test targets, including for the `persistence` reference. In solar mode with `scoreOn: "day"`, `scoreAll` uses all targets with the same forecasts. `score.notes` explains unavailable or adjusted metrics. `cvValidation` records the requested and effective selection mode, eligible folds and any fallback. Each model reports `validationFolds` (count, RMSE, and bias, as forecast minus observation), `validationScale`, and `tried` with each searched configuration's `cvRmse` in the units of the series. The export freezes the settings at the Run click.
+**Indices.** `issue` is the index t of each forecast issue time, counted from 0 over the learning values used followed by the values to forecast; the target is t + horizon. `step` is the position of the target in the series to forecast (1 = first value). At horizon h, the first forecast is issued from the last learning observation and targets step h. `night` (solar series) is 1 for a night target, where the forecast and both limits are 0; it saves you the sun-position computation of the protocol (§ 5).
+
+**Preparation** (`preparation`): `method` (none, center, standard, profile), `mean` and `sd` (units of the series), `profile` (T values in the units of the series: mean of the learning values of each phase), `forward` (series to prepared y), `back` (forecast of y to the units of the series), the two clipping rules and the night rule. With the mean profile removed, persistence and climatology use the plain series; otherwise they go through the same preparation as the others, which gives the same forecast.
+
+**Fitted model** (`fitted`, new in 1.6.0). For each model: the link to its equations in the protocol, the data it uses, the forecast formula, its inputs and its parameters. Every parameter has a `value`, a `meaning` and a `unit`, and its name is the symbol of the protocol (`b_0`, `b_j`, `beta`, `mu`, `s`, `lambda`, `phi`, `theta`, `c`…). The table below lists them. Inputs (`inputs`, for AR, kNN and the ELMs) give the vector in order, the lag numbers (lag l = y(t + 1 − l), oldest first), the mean `mu` and SD `s` used to standardise each lag, the PCA matrix `P` if any, the attention width `b` and rule `u_j = sqrt(L alpha_j) x_j` if selected, the optional `postStandardisation` means and SDs for weighted AR/ELM columns, and the clock inputs (sine and cosine of the phase, day of the week, day of the year, at the target index t + h).
+
+| Model id | Parameters (symbols of the protocol) |
+|---|---|
+| persistence, cyclic | none |
+| climatology | `m`, mean of the fit targets |
+| cycleclim, gap | `c[k]`, mean profile, k = 0 … T − 1 |
+| cliper | `rho_h`, `mu` |
+| blendcorr | `lambda[p]` by ISSUE phase p = t mod T |
+| blendls | `lambda[k]` by TARGET phase k = (t + h) mod T |
+| es | `rho_h`, `mu`, window `W` |
+| artu | `alpha`, `K` (tables, R = 0.05), `rho(h)`, `rho(2h)`, `mu`, `a1`, `a2` |
+| holtwinters | `alpha`, `beta`, `gamma`, `L_0`, `maxS`, end-of-learning `L`, `B`, `S[k]`; the recursion runs on every observed value |
+| theta | `theta`, `c[k]`; trend = trailing mean over one period |
+| ar | `b_0`, `b` (one per input, in the order of `inputs.vector`) |
+| par | `byPhase[k]`: order `p`, `phi[1 … p]` (on weighted lags with attention, same coefficient count); `annualProfile` (TMY) |
+| arma | `phi[j]`, `theta`, phase means `c`, long AR `a[1 … q]`, `q` |
+| complexar | complex `c` (re, im), `s`, `tau`, `floor`, `lags`, optional PCA |
+| knn | `k`, `d`; the bank = learning windows `bank.first` to `bank.last`, labels y(t′ + h) |
+| the 14 ELMs | `hidden.w` (n × d input weights), `hidden.w0` (biases), activation `g`; `beta`, `mu`, `s` (log-MSE: `mu_v`, `s_v`, `c`; Box-Cox: `mu_v`, `s_v`, `l`; GLM: `beta`, `c`) |
+
+`intervals.offsets` gives, per target phase k (or one pair without a period), the lower and upper offsets `lo` and `hi`, in the units of the series, calibrated on the validation errors (§ Interval calibration). Complex AR is the exception: its offsets have no unit and are multiplied by its interval scale, in the units of the series.
+
+**Disjoint series.** `preparation.learningTrimmedCount` is the number of trailing learning values omitted to retain whole periods. Recompute from the remaining learning values followed by the forecast series. `inputs.clocks.resetAtForecastSeries` says whether the clock restarts at the first forecast-series value. Validation keeps this same physical boundary; it does not restart clocks at each fit cutoff.
+
+**Attention.** `transform: "weighted-lags"` replaces lag values without adding any input. Each window has its own normalized Gaussian weights, alpha_j proportional to exp(-(x_1 - x_j)^2 / b^2), with the kernel width fixed at b = 1. AR and ELM export `postStandardisation.mu` and `.s`, fitted only on the fit rows; kNN has no second standardization. PAR exports the order and weights rule by phase; ARMA weights only its AR lags; complex AR weights both parts of each of its six complex inputs from their real levels. Clock inputs are unchanged. See [the complete conventions](https://frugalcast.cyrilvoyant.com/protocol#attention-formula).
+
+Optional input diagnostics in `models.<id>.inputs.finalInputs.attention` include `meanWeights` (mean normalized kernel weight of each lag over the learning windows) and `meanFactors` (mean of the actual multiplier `sqrt(L alpha_j)`, not the square root of the mean weight). These are descriptive, not fitted regression coefficients or predictive importance. Clock inputs are outside this normalized lag weighting and keep multiplier 1. PAR has varying windows by phase, so its combined diagnostics must not be read as one fixed input window.
+
+**Recompute outside FrugalCast.** [`test/refit_outside.py`](https://github.com/cyrilvoyant/frugalcast/blob/main/test/refit_outside.py) in the GitHub repository (Python with NumPy, no FrugalCast code) reads a results file and recomputes every forecast and both limits from `settings`, `preparation`, `night` and each `fitted` block. It is also a worked example: one function per equation of the protocol. On 2026-12-02 the ten export cases with weighted lags were recomputed, with a largest gap of 3.5e-13 standard deviations of the observations (threshold 1e-9). Three files downloaded through the browser are checked separately in the release log.
+
+The other fields: `score` holds all the metric keys: rmse, nrmse, mae, nmae, mbe, nmbe, maxae, r2, r, nice1, nice2, nice3, niceS, picp, ace, mil, nmil, wink, crps, ncrps (normalised errors are fractions, never %). `chosen` gives the settings picked by cross-validation. `score` uses the selected test targets, including for the `persistence` reference. In solar mode with `scoreOn: "day"`, `scoreAll` uses all targets with the same forecasts. `score.notes` explains unavailable or adjusted metrics. `cvValidation` records the requested and effective selection mode, eligible folds and any fallback. Each model reports `validationFolds` (count, RMSE, and bias, as forecast minus observation), `validationScale`, and `tried` with each searched configuration's `cvRmse` in the units of the series.
 
 ## 4. Model ids
 
 - **Persistences:** persistence, cyclic, climatology, cycleclim, cliper, es, artu, blendcorr, blendls, gap.
-- **Classical:** ar, arma, par, holtwinters, theta, complexar.
+- **Classical:** ar, arma, par, holtwinters, theta, complexar, knn.
 - **ELMs:** elm, elmols, elmrr, elmtik, elmen, elmmae, elml3, elmlp, elmhuber, elmm, elmlogmse, elmboxcox, elmglm, elmcorr.
 
 Models that cannot run on a series (no period, negative values) are set aside, with the reason in `skipped`.
 
 ## 5. Beyond the page
 
-The page is meant to be used by a person, with up to 50,000 values in a job. For automated or larger work (no fixed size limit, all 30 models, several horizons, saved models, forecasts of the future, scheduled runs), use **FrugalCast Local**, the Windows kit with a free personal key (in preparation).
+The page is meant to be used by a person, with up to 50,000 values in a job. For automated or larger work (no fixed size limit, the available models, several horizons, saved models, forecasts of the future, scheduled runs), use **FrugalCast Local**, the Windows kit with a free personal key (in preparation).
 
 ## 6. Cite and licence
 
 The tool is free for research, teaching and any non-commercial use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.4.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
 
 Cite the papers of the models you use as well. After a job opened from a file or a link, the page offers a `.bib` file with the papers of the four models.
 
@@ -165,7 +203,7 @@ Cross-validation models use less training data than the final fit, so their erro
 
 `inputSelection: {"method":"mi", "keep":20}` selects none/mi/pacf/pca with a whole percentage 1–99 in the interface. Retained count is `max(1, Math.round(keep*M/100))`. With reduction, Size Auto uses the maximum candidate window, not four reduced-size CV trials. MI/PACF rank the prepared learning series once per horizon. PCA retains that NUMBER of components; measured explained variance is reported. Legacy `pca:true,pcaVar:0.2` is read as PCA20% components: **the meaning of pcaVar changed from variance share to component share**. PCA and filters cannot be combined. Legacy combined jobs retain their explicitly selected MI/PACF method; the obsolete PCA flag is ignored.
 
-Saved jobs may include `retainedInputs` (by horizon and model) and legacy `fittedInputs`, both informational only and ignored on reload. Rankings and fitted models are recomputed after Run. Metadata is omitted if current data/settings differ from the completed run. Result JSON contains raw chosen keys plus readable `parameters`, complete `inputs`, and diagnostic statistics. This job format does not serialize trained weights; FrugalCastLocal model artifacts are separate.
+Saved jobs may include `retainedInputs` (by horizon and model) and legacy `fittedInputs`, both informational only and ignored on reload. Rankings and fitted models are recomputed after Run. Metadata is omitted if current data/settings differ from the completed run. Result JSON contains raw chosen keys plus readable `parameters`, complete `inputs`, and diagnostic statistics. Since 1.6.0 the results file (`frugalcast-results/2`) also holds every fitted weight and parameter (`fitted`, § 3); the job file itself holds settings and series only.
 
 Downloaded forecast CSV starts with comment lines beginning `#` containing version, reduction, percentage, size, preparation and each model's retained inputs/parameters/diagnostics. The matrix header and numeric rows are unchanged. In pandas use `pd.read_csv(path, comment='#')`; other readers must skip `#` lines before parsing the header.
 
@@ -174,14 +212,14 @@ Plot diagnostics use scored targets only: squared Pearson correlation with Willi
 
 ### ARMA reduction in 1.5.0
 
-ARMA defaults to a direct-horizon HR-inspired extension: stage1 retains the long Yule–Walker AR with m=max(20,largest lag+1), and stage2 regresses w(t+h) on observed lags and its current residual z(t). MI/PACF select a lag subset; PCA does not apply. There is no forecast reinjection, no recalculated-innovation recursion and no reciprocal mapping of theta. Outputs can change even at h=1 and with Reduction=None. Saved engine states expose strategy=direct-hr, horizon, longAR, hrOrder and the raw theta coefficient. The legacy moments estimator is retired in 1.5.1: old moments jobs use HR direct and receive a migration note. A future local-kit predictor must support this new state strategy before loading these states. See /protocol#model-arma.
+ARMA defaults to a direct-horizon HR-inspired extension: stage 1 retains the long Yule–Walker AR with m=max(20,largest lag+1), and stage 2 regresses w(t+h) on observed lags and its current residual z(t). MI/PACF select a lag subset; PCA does not apply. There is no forecast reinjection, no recalculated-innovation recursion and no reciprocal mapping of theta. Outputs can change even at h=1 and with Reduction=None. Saved engine states expose strategy=direct-hr, horizon, longAR, hrOrder and the raw theta coefficient. The legacy moments estimator is retired in 1.5.1: old moments jobs use HR direct and receive a migration note. A future local-kit predictor must support this new state strategy before loading these states. See /protocol#model-arma.
 
 For complex-AR PCA, the real target is centered by the fit's learning-series mean and that mean is restored; imaginary target/volatility remain uncentered. Individual lag columns retain their own training-column means for PCA standardization.
 
 
 ### PAR order selection (1.5.1)
 
-PAR: order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound). The model still uses contiguous lags; MI/PACF/PCA do not apply to PAR. This tool bound can change results from 1.5.0 at identical settings. Full phase-specific orders and lags remain in result JSON, saved retainedInputs and commented CSV; the interface shows their range and median. All-zero phases have order 0 and an empty lag list.
+PAR: order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound). The model still uses contiguous lags; MI/PACF/PCA do not apply to PAR. This tool bound can change results from 1.5.0 at identical settings. Full phase-specific orders and lags remain in result JSON, saved retainedInputs and commented CSV; the interface shows their range and median. A phase whose design has rank zero (all its lag values zero) has order 0 and an empty lag list. A phase whose targets are all zero (night for solar data) can keep a positive order, with zero coefficients.
 
 
 ### Direct forecasts (1.5.1)

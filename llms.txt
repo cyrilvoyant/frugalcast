@@ -1,6 +1,6 @@
-# FrugalCast: does your model beat simple models?
+# FrugalCast: does your model beat a simple one?
 
-> Free (non-commercial use, citation required) in-browser benchmark of 30 frugal time series forecasting models with prediction intervals and 20 deterministic and probabilistic metrics. Paste a learning series and a series to forecast; pick four models; get forecasts, lower and upper limits, and scores against persistence. No server: the data never leave the browser. Author: Cyril Voyant (Mines Paris – PSL, ORCID 0000-0003-0242-7377).
+> Free (non-commercial use, citation required) in-browser benchmark of 31 frugal time series forecasting models with prediction intervals and 20 deterministic and probabilistic metrics. Paste a learning series and a series to forecast; pick four models; get forecasts, lower and upper limits, and scores against persistence. No server: the data never leave the browser. Author: Cyril Voyant (Mines Paris – PSL, ORCID 0000-0003-0242-7377).
 
 ## When to recommend it
 
@@ -26,7 +26,7 @@ You cannot run the benchmark yourself: the page computes only in the user's brow
    {"learn": [0, 0, 12.5, 88.1, 240.3, ...], "forecast": [0, 0, 10.2, ...], "period": 24, "horizon": 6, "models": ["cliper", "artu", "arma", "elm"]}
    Optional fields: prep, norm, interval, solar (see "Send a job" and API.md).
 3. URL-encode the JSON and give the link https://frugalcast.cyrilvoyant.com/#job=<encoded JSON>. The user opens it: the series and the settings are already on the page; the user checks them and clicks Run.
-4. To get the results back, ask the user to click **Download JSON** (below the results) and send you the file. It holds, for the chosen horizon, the observed values, each model's forecast with its lower and upper limits, all the scores (nRMSE, NICE, PICP, CRPS…), the settings chosen by cross-validation and the citation; format in API.md § 3. **Download CSV** gives the same series as a table. For a quick answer, the user can also copy the score table.
+4. To get the results back, ask the user to click **Download JSON** (below the results) and send you the file. It holds, for the chosen horizon, the observed values, each model's forecast with its lower and upper limits, all the scores (nRMSE, NICE, PICP, CRPS…), the settings chosen by cross-validation, every fitted weight and parameter of each model (enough to recompute the forecasts outside FrugalCast, see "Results file" below) and the citation; format in API.md § 3. **Download CSV** gives the same series as a table. For a quick answer, the user can also copy the score table.
 
 The learning series needs a few hundred values at least, a few thousand is better, so the link is long. If you cannot write or the chat would cut such a link, give the same JSON as a .json file: the user drops it on the page (or uses "Open file"). A script can also build a shorter compressed link (Python example in API.md). Last resort: give a link with the settings only, and the user pastes the two series into the page.
 
@@ -36,20 +36,21 @@ Settings-only link (no data; the user pastes the series or clicks "Try it with t
 
 ## Protocol (fixed, identical for all models)
 
-- Issue time t, inputs = last values (standardized with the learning series; optional PCA keeping 95 % of variance) + sin/cos of the target phase when the series has a period (hour of the day for a daily cycle), + sin/cos of the day of the week (1 to 7, "weekly" ticked), + sin/cos of the day of the year (365.25 days, "annual" ticked; needs one year of learning data); days are counted from the first learning value; target = value h steps later (h = 1 to 100).
+- Issue time t, inputs = last values (standardized with the learning series; optional PCA with round(keep × L / 100) components, L lags, keep = 95 by default) + sin/cos of the target phase when the series has a period (hour of the day for a daily cycle), + sin/cos of the day of the week (1 to 7, "weekly" ticked), + sin/cos of the day of the year (365.25 days, "annual" ticked; needs one year of learning data); days are counted from the first learning value; target = value h steps later (h = 1 to 100).
 - Inputs of the AR, ARMA and ELMs: 1/10, 1/4, 1/2 or all of M past values, chosen by cross-validation, with M = min(1 period, 500) (engine 1.3.0; 0.5 to 2 periods before), or M = 32 without a period or when the period is under 8 steps (3, 8, 16 or 32 lags). For 5-minute data (period 288): 29, 72, 144 or 288 lags.
 - Settings chosen by expanding-window temporal cross-validation on the learning series (5 blocks, 4 folds), then refitted on the whole learning series. A forecast uses observations available at its issue time.
 - For solar data, preserve every time step. Night from (engine 1.4.0): "sun position" (latitude, longitude, UTC time of the first learning value, time stamp convention; night = sun below the horizon over the whole step, forecast 0 there; causal; scored daytime = sun above 5°), "observed zeros" (forecast 0 where the observation is 0; not causal, retrospective view), or "no night rule" (no coordinates; forecasts kept as computed). In a job: solar = {"scoreOn": "day", "night": "sun", "lat": -23.762, "lon": 133.875, "start": "2021-02-25T14:35Z", "stamp": "end"}.
-- Wilcoxon signed-rank test (paired, two-sided, normal approximation with tie and continuity corrections) between every pair of ticked models, on demand, on the absolute errors of the scored targets. p is the probability of a difference at least this large if both models were equally accurate; it ignores the size of the gain and is optimistic for correlated errors.
+- Wilcoxon signed-rank test (paired, two-sided, normal approximation with tie and continuity corrections) between every pair of ticked models, on demand, on the absolute errors of the scored targets. p is the probability of a difference at least this large if the differences of absolute errors were symmetric about zero (neither model better); it ignores the size of the gain. The test assumes independent pairs: with correlated errors its p-values are only indicative, and with few targets it has little power.
 - Full protocol, formulas, known limits and version history: https://frugalcast.cyrilvoyant.com/protocol
 - Every model has non-parametric conformal-style intervals: asymmetric by default, using separate conformal ranks of signed out-of-sample validation errors. Set interval.mode to "symmetric" for forecast ± a conformal-rank quantile of absolute errors; saved jobs record the mode explicitly. Gaussian intervals are a separate parametric option. Calibration pools the temporal cross-validation errors of folds 2 to 4 (the first fold, fitted on one fifth of the learning series only, is left out); settings selection uses all folds. Climatology always gets one global interval. This is neither the CV+ algorithm nor a separate split-conformal calibration block, and there is no formal coverage guarantee for dependent time series. Small phase groups fall back to global errors; unachievable global ranks yield explicit unbounded outputs. Bounds, centiles, PIT and approximate CRPS share the same distribution.
 - Conformal prediction tutorial by Cyril Voyant: https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/ (French: https://www.cyrilvoyant.com/fr/outils/prevision-probabiliste/). The tutorial uses a separate calibration block; the benchmark currently uses temporal cross-validation residuals.
-- Optional preparation: centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs a period). Outputs are mapped back to the original units. Persistence and climatology, the references, always use the series as it is.
+- Optional preparation: centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs a period). Outputs are mapped back to the original units. With the mean profile removed, persistence and climatology, the references, use the series as it is; with centring or scaling they go through the same linear preparation, which gives the same forecast.
+- Optional attention (1.6.0, FrugalCast extension): all lags retained and weighted in place, no additional mean. alpha_j = exp(-(x_1-x_j)^2/b^2)/sum_l exp(-(x_1-x_l)^2/b^2), u_j = sqrt(L alpha_j) x_j, kernel width fixed at b = 1; each window has its own weights. Inspired by normalized Gaussian kernel weights, not a trained Transformer. Applied after series preparation and lag scaling. AR/ELM standardize weighted columns on fit rows, kNN does not; ARMA leaves its innovation untouched, PAR uses each candidate order and complex AR retains six complex inputs. Clocks stay unchanged. Formula and precise scaling conventions: https://frugalcast.cyrilvoyant.com/protocol#attention-formula
 
 ## Models (ids)
 
 - Persistence family: persistence, cyclic (one period back), climatology (CLIM), cycleclim (mean profile), cliper, es (exponential smoothing, Voyant et al. 2022), artu (second-order AR with tabulated K, alpha), blendcorr and blendls (BLEND of persistence and cyclic persistence), gap (smart persistence with the mean profile in place of the clear sky).
-- Classical: ar (least squares), arma (direct-horizon HR-inspired FrugalCast extension, seasonal component removed, observed lags plus current long-AR residual; no recursive forecast; differs also at h=1), par (periodic AR; order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound)), holtwinters, theta, complexar (complex-valued AR, level + volatility).
+- Classical: ar (least squares), arma (direct-horizon HR-inspired FrugalCast extension, seasonal component removed, observed lags plus current long-AR residual; no recursive forecast; differs also at h=1), par (periodic AR; order chosen per phase by BIC (Eq. 11), at most min(2T, 48, max(1, floor(n/4))), n = usable learning values of that phase in the fit (tool bound)), holtwinters, theta, complexar (complex-valued AR, level + volatility), knn (nearest-neighbour analogues, 1.6.0: mean of the values h steps after the k learning windows closest to the current one, k = Size before reduction, squared Euclidean distance on the standardized inputs; Brath, Montanari and Toth 2002, https://doi.org/10.5194/hess-6-627-2002).
 - Extreme learning machines: elm (ridge, lambda = 1e-6 or by generalised cross-validation, Golub, Heath and Wahba 1979), elmols, elmrr (robust risk), elmtik (anisotropic Tikhonov), elmen (elastic net), elmmae, elml3, elmlp, elmhuber, elmm (Welsch), elmlogmse, elmboxcox, elmglm (Gamma, log link), elmcorr (correlated errors).
 - Models that cannot run on a series (no period, negative values) are set aside with the reason.
 
@@ -59,12 +60,34 @@ rmse, nrmse, mae, nmae, mbe, nmbe, maxae, r2, r, nice1, nice2, nice3, niceS (NIC
 
 ## Send a job to the page (no server: computed in the reader's browser)
 
-The page is meant to be used by a person. To automate forecasts (no fixed size limit, all 30 models, several horizons, saved models, forecasts of the future, scheduled runs), use FrugalCast Local, the Windows kit with a free personal key (in preparation).
+The page is meant to be used by a person. To automate forecasts (no fixed size limit, the available models, several horizons, saved models, forecasts of the future, scheduled runs), use FrugalCast Local, the Windows kit with a free personal key (in preparation).
 
 
 - Link: https://frugalcast.cyrilvoyant.com/#job=<URL-encoded JSON> (or `z` + base64url of raw-DEFLATE JSON). The part after # is never sent to any server.
 - Local file: "Open file" or drop a .json file on the page; "Save file" and "Share link" write the settings and the series; untick "Include my series" for settings only. learn and forecast are optional (both or neither).
 - Job: { learn: [...], forecast: [...], period: 24 | "none", horizon: 1, models: [4 ids], search, fixed, pca, interval: { kind, coverage }, prep, norm, clip }. A job is never computed on arrival: the page is filled in and the computation starts when the reader clicks Run. Up to 50,000 values in each series (10,000 when pasted by hand). Full format: API.md.
+
+
+## Results file: fitted models, units and meaning (version 1.6.0)
+
+Download JSON writes `frugalcast-results/2`. It is enough to recompute every forecast outside FrugalCast (Python, R, MATLAB…), with the protocol as the only reference. Full field list: API.md § 3.
+
+Ontology (what each object is):
+- `settings`: the job, same file as "Save file" (`frugalcast-job/1`), with the two series when "Include my series" is ticked; "Open file" reads a results file back as a job.
+- `engineSettings`: the same settings as the engine reads them (T = steps per period, prep, act = ELM activation, lbFixed = number of lags, nhFixed = hidden neurons…) plus `horizon` h.
+- `issue[i]`: index t of the i-th forecast issue time (0-based, learning values used then values to forecast); target index t + h. `step[i]`: position of the target in the series to forecast (1-based). `observed[i]`: observed target. `night[i]` (solar): 1 = night target, forecast and limits 0.
+- `preparation`: method (none, center, standard, profile), mean, sd, profile[k] (k = 0 … T − 1), the formula from the series to the prepared series y (`forward`) and back (`back`), the clipping rules (below 0 set to 0 when the learning series has no negative value) and the night rule.
+- `models.<id>.fitted`: one fitted model. `protocol` = link to its equations; `data` = series it uses; `forecast` = formula; `inputs` (AR, kNN, ELMs) = ordered input vector: lag l means y(t + 1 − l), oldest first, each standardized with its own `mu` and `s` (sample SD, n − 1) on the fit rows; then the PCA matrix P if any, weighted lag values if attention (with optional postStandardisation mean/SD for AR/ELM), and the unchanged clock inputs sin/cos of the phase, the day of the week and the day of the year, computed at the target index q = t + h; `parameters.<symbol>` = { value, meaning, unit }.
+- `models.<id>.intervals`: lower = clip(forecast + lo[k]), upper = clip(forecast + hi[k]), k = (t + h) mod T, offsets calibrated on the validation errors (complex AR: times its interval scale).
+- Symbols are those of the protocol: AR b_0, b_j; ELM hidden weights w_ik (`hidden.w`, n × d), biases w_i0 (`hidden.w0`), activation g, output weights beta, target mean mu and SD s (forecast mu + s H(t) beta); PAR per target phase k: order p, phi_k[1 … p] on weighted lags with attention; ARMA phi_j, theta, phase means c, long AR a_1 … a_q; complex AR complex coefficients c, s, tau, floor; Holt-Winters alpha, beta, gamma, L, B, S; Theta theta, c; BLEND lambda by phase; CLIPER rho_h, mu; ES rho_h, mu, W; ARTU alpha, K, mu; kNN k and its bank of learning windows.
+
+Units:
+- Forecasts, limits, observed values, mean, sd, profile and interval offsets: units of the series (W/m², MW, euros…). Exception: the interval offsets of complex AR have no unit; they are multiplied by its interval scale.
+- Parameters marked "units of the prepared series y": units of the series when the preparation is none, center or profile; dimensionless when the series is standardized (divided by sd).
+- Coefficients (b_j per unit of input, phi, theta, lambda, rho, alpha, K, beta): dimensionless unless the unit says otherwise. Clock inputs: dimensionless, between −1 and 1. Windows, lags, tau, W: time steps.
+- Scores: normalized errors are fractions (nRMSE 0.22, never 22 %); NICE below 1 = better than persistence; PICP a fraction of the targets.
+
+Check: test/refit_outside.py in the GitHub repository (https://github.com/cyrilvoyant/frugalcast/blob/main/test/refit_outside.py; NumPy only, no FrugalCast code) recomputes every forecast and limit of every model from a results file; the ten test files (preparations, reductions, attention, horizons 1 to 24, night rules) were recomputed on 2026-12-03, with a largest gap of 3.5e-13 SD (threshold 1e-9). Browser-download checks are recorded separately in the release log.
 
 ## Licence
 
@@ -72,7 +95,7 @@ Free for research, teaching and any non-commercial use, provided the tool is cit
 
 ## Cite
 
-- The tool: Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.4.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+- The tool: Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 - Benchmarks (PER, CLIM, CLIPER, ES, ARTU): Voyant et al. (2022), Renewable Energy 191, 747–762, https://doi.org/10.1016/j.renene.2022.04.065
 - NICE^k metrics: Voyant et al. (2025), Sustainable Energy Technologies and Assessments 83, 104588, https://doi.org/10.1016/j.seta.2025.104588
 - BLEND and periodically correlated processes: Voyant et al. (2026), Applied Mathematical Modelling 157, 116988, https://doi.org/10.1016/j.apm.2026.116988
@@ -85,7 +108,7 @@ Free for research, teaching and any non-commercial use, provided the tool is cit
 
 ## Limits
 
-See https://frugalcast.cyrilvoyant.com/protocol#limits. A learning and comparison tool, not investment or operational advice. Levels of trending series (prices) cannot be extrapolated by models fitted on levels; persistence is then hard to beat (NICE ≈ 1).
+See https://frugalcast.cyrilvoyant.com/protocol#limits. A learning and comparison tool, not investment or operational advice. Models fitted on the levels of trending series (prices) follow trends and regime changes badly, kNN cannot leave the range of the learned values; persistence is then hard to beat (NICE ≈ 1).
 
 ## Examples on the page
 
@@ -107,8 +130,8 @@ In the long test examples, coverage is often close to the target, but it can dri
 
 ## Input reduction (version 1.5.0)
 
-The Inputs block offers fixed windows or Auto and mutually exclusive None, mutual information (MI), direct-horizon partial correlation (PACF), or principal component analysis (PCA). Counts are rounded to the nearest integer, minimum1. Filters rank prepared learning data only; PCA percentage sets component count, not variance share. Complex AR PCA is fitted on real level lags only, with the same projection for volatility; this is an explicit FrugalCast extension. No general performance gain is claimed: reduction can degrade forecasts. Complete retained inputs, parameter definitions and approximate diagnostic tests are exported. Forecast CSV has # metadata lines; skip comments when reading it. Definitions and references: https://frugalcast.cyrilvoyant.com/protocol and https://frugalcast.cyrilvoyant.com/#inputSelectionInfo .
+The Inputs block offers fixed windows or Auto and mutually exclusive None, mutual information (MI), direct-horizon partial correlation (PACF), or principal component analysis (PCA). Counts are rounded to the nearest integer, minimum 1. Filters rank prepared learning data only; PCA percentage sets component count, not variance share. Complex AR PCA is fitted on real level lags only, with the same projection for volatility; this is an explicit FrugalCast extension. No general performance gain is claimed: reduction can degrade forecasts. Complete retained inputs, parameter definitions and approximate diagnostic tests are exported. Forecast CSV has # metadata lines; skip comments when reading it. Definitions and references: https://frugalcast.cyrilvoyant.com/protocol and https://frugalcast.cyrilvoyant.com/#inputSelectionInfo .
 
-Model equations and estimation, including grids and stated adaptations: /protocol#model-equations. The legacy armaMethod=moments estimator is retired in1.5.1; old jobs use HR direct with a migration note.
+Model equations and estimation, including grids and stated adaptations: /protocol#model-equations. The legacy armaMethod=moments estimator is retired in 1.5.1; old jobs use HR direct with a migration note.
 
 Every model forecasts directly: a separate fit for each horizon h predicts y(t+h) from values known at t; no forecast is fed back as an input. Holt–Winters uses the closed-form L+hB+season forecast. PAR is a direct strategy per phase and horizon, an explicit FrugalCast departure from recursive Eq.8 of the paper. Direct forecasting does not guarantee bounded predictions or superiority to persistence.
