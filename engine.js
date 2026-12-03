@@ -1083,7 +1083,7 @@
     return c;
   }
 
-  // Experimental direct analogue predictor. Brath et al. (2002), Eqs. (5)-(6).
+  // Direct analogue predictor. Brath et al. (2002), Eqs. (5)-(6).
   // FrugalCast adaptations: k = Size BEFORE reduction; shared preparation,
   // fold-fitted standardized features/clock inputs, temporal CV and common bands.
   M.knn = {
@@ -1613,6 +1613,7 @@
     let mbe = 0, sse = 0, sst = 0, maxae = n ? 0 : NaN, spp = 0, syp = 0; const mp = mean(p);
     for (let i = 0; i < n; i++) { const e = p[i] - y[i]; mbe += e; sse += e * e; sst += (y[i] - my) ** 2; maxae = Math.max(maxae, Math.abs(e)); syp += (y[i] - my) * (p[i] - mp); spp += (p[i] - mp) ** 2; }
     mbe /= n;
+    const constant = a => a.every(v => v === a[0]); // Pearson r is not defined when the forecasts or the observations are constant (1.6.1)
     let inside = 0, width = 0, crps = 0, wink = 0;
     for (let i = 0; i < n; i++) {
       const lo = bd.lo[i], hi = bd.hi[i];
@@ -1625,7 +1626,7 @@
       crps += 2 * s / 99;
     }
     const mil = width / n, picp = inside / n;
-    return { rmse, nrmse: rmse / den, mae, nmae: mae / den, mbe, nmbe: mbe / den, maxae, r2: sst > 0 ? 1 - sse / sst : NaN, r: n ? syp / Math.sqrt(sst * spp || 1) : NaN,
+    return { rmse, nrmse: rmse / den, mae, nmae: mae / den, mbe, nmbe: mbe / den, maxae, r2: sst > 0 ? 1 - sse / sst : NaN, r: n && !constant(y) && !constant(p) ? syp / Math.sqrt(sst * spp) : NaN,
       nice1: n1, nice2: n2, nice3: n3, niceS: (n1 + n2 + n3) / 3,
       picp, ace: picp - (qhi - qlo), mil, nmil: mil / den, wink: wink / n, crps: crps / n, ncrps: crps / n / den,
       target: qhi - qlo, n, normalization: { method: normal.method, denominator: den }, notes };

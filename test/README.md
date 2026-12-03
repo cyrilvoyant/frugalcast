@@ -1,19 +1,20 @@
-# Tests of FrugalCast 1.6.0
+# Tests of FrugalCast 1.6.1
 
 Run from the root of this repository (Node.js 22 or later; Python 3 with NumPy for the last step).
 
 ## Automated tests
 
 ```
-node --test test/causality.mjs test/least-squares.mjs test/night-gap-wilcoxon.mjs test/weighted-lags.mjs
+node --test test/causality.mjs test/least-squares.mjs test/night-gap-wilcoxon.mjs test/weighted-lags.mjs test/scores.mjs
 ```
 
-Expected: 27 tests pass, 1 is skipped (it compares with engine 1.3.0, which is not in this repository), 0 fail.
+Expected: 29 tests pass, 1 is skipped (it compares with engine 1.3.0, which is not in this repository), 0 fail.
 
 - `causality.mjs`: a changed future value does not change earlier validation or test forecasts; clipping never censors a signed series; PAR explains when the annual cycle cannot be used.
 - `least-squares.mjs`: least squares give the minimum-norm solution for rank-deficient and underdetermined designs, with the NumPy cutoff on singular values.
 - `night-gap-wilcoxon.mjs`: night from the sun position, series to forecast taken later (no input from the learning series, same phase), Wilcoxon p-values equal to those of `scipy.stats.wilcoxon`.
 - `weighted-lags.mjs`: with the attention weights forced to be equal, forecasts and intervals are those without attention, for each preparation; the clock origin of a series taken later does not depend on the fold.
+- `scores.mjs`: Pearson r is not defined (NaN, shown as –, null in JSON) for a constant forecast or constant observations, and follows its formula otherwise.
 
 ## Recompute the forecasts outside FrugalCast
 

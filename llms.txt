@@ -56,7 +56,7 @@ Settings-only link (no data; the user pastes the series or clicks "Try it with t
 
 ## Metrics (keys of score)
 
-rmse, nrmse, mae, nmae, mbe, nmbe, maxae, r2, r, nice1, nice2, nice3, niceS (NICE^k: error divided by that of persistence), picp, ace, mil, nmil, wink (interval score), crps, ncrps. Normalized errors are fractions (0.22, not 22 %), divided by the mean, the standard deviation, or not normalized.
+rmse, nrmse, mae, nmae, mbe, nmbe, maxae, r2, r, nice1, nice2, nice3, niceS (NICE^k: error divided by that of persistence), picp, ace, mil, nmil, wink (interval score), crps, ncrps. Normalized errors are fractions (0.22, not 22 %), divided by the mean, the standard deviation, or not normalized. r is null when the scored forecasts or observations are constant (climatology without a night rule, for example).
 
 ## Send a job to the page (no server: computed in the reader's browser)
 
@@ -68,7 +68,7 @@ The page is meant to be used by a person. To automate forecasts (no fixed size l
 - Job: { learn: [...], forecast: [...], period: 24 | "none", horizon: 1, models: [4 ids], search, fixed, pca, interval: { kind, coverage }, prep, norm, clip }. A job is never computed on arrival: the page is filled in and the computation starts when the reader clicks Run. Up to 50,000 values in each series (10,000 when pasted by hand). Full format: API.md.
 
 
-## Results file: fitted models, units and meaning (version 1.6.0)
+## Results file: fitted models, units and meaning (since version 1.6.0)
 
 Download JSON writes `frugalcast-results/2`. It is enough to recompute every forecast outside FrugalCast (Python, R, MATLAB…), with the protocol as the only reference. Full field list: API.md § 3.
 
@@ -95,7 +95,7 @@ Free for research, teaching and any non-commercial use, provided the tool is cit
 
 ## Cite
 
-- The tool: Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+- The tool: Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 - Benchmarks (PER, CLIM, CLIPER, ES, ARTU): Voyant et al. (2022), Renewable Energy 191, 747–762, https://doi.org/10.1016/j.renene.2022.04.065
 - NICE^k metrics: Voyant et al. (2025), Sustainable Energy Technologies and Assessments 83, 104588, https://doi.org/10.1016/j.seta.2025.104588
 - BLEND and periodically correlated processes: Voyant et al. (2026), Applied Mathematical Modelling 157, 116988, https://doi.org/10.1016/j.apm.2026.116988

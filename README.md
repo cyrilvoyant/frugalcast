@@ -26,6 +26,12 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.6.1
+
+- Pearson r is not defined when the scored forecasts or observations are constant (climatology without a night rule, for example): it is now shown as – and exported as null, instead of 0. No forecast, interval or other score changes (checked on 11 jobs and every model: about one million numbers identical to 1.6.0).
+- Protocol: the kNN link and section title no longer say experimental.
+- Tests: `test/scores.mjs` checks r for constant and varying series.
+
 ## What is new in 1.6.0
 
 - New model: kNN analogues (Brath, Montanari and Toth 2002), the 31st model. It averages the values observed h steps after the k learning windows closest to the current one; no fitted coefficient.

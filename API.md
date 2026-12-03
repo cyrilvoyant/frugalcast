@@ -94,7 +94,7 @@ The page does not take jobs from other websites or pages (no `?job=` address, no
 
 ## 3. The results
 
-**Download JSON** gives one file (format `frugalcast-results/2`, version 1.6.0) that holds everything needed to check the run and to recompute every forecast **outside FrugalCast**:
+**Download JSON** gives one file (format `frugalcast-results/2`, since version 1.6.0) that holds everything needed to check the run and to recompute every forecast **outside FrugalCast**:
 
 ```json
 {
@@ -172,7 +172,7 @@ The page is meant to be used by a person, with up to 50,000 values in a job. For
 
 The tool is free for research, teaching and any non-commercial use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
 
 Cite the papers of the models you use as well. After a job opened from a file or a link, the page offers a `.bib` file with the papers of the four models.
 
