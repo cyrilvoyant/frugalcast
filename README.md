@@ -26,6 +26,13 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.7.1
+
+- Optional Box-Cox power in Before modelling (Box and Cox 1964), only when every value is > 0, with no shift. Lambda is chosen by maximum likelihood on the learning series (grid -2 to 2 by 0.01) and shown on the page and in saved files. Forecasts, centiles and limits go back to the original units. Unticked, every forecast, interval and metric is the same as 1.7.0.
+- Six diagnostic plots, each naming its best model: reliability, PIT, QQ, forecast against observation, error density (smallest |nMBE|, nMBE of each model) and a violin of the absolute errors (nMAE). Chi-square, Jarque-Bera, Student t (r ≠ 0) and paired Wilcoxon tests under them. The QQ plot and Jarque-Bera use the same test errors.
+- Bias flag when |nMBE| > 0.05, with advice to try centring for PAR without annual cycle and complex AR without PCA.
+- Inputs named Learning series and Test series (forecast and scored); a dated solar example with the annual cycle.
+
 ## What is new in 1.7.0
 
 - Every prediction interval now contains the point forecast and the median of the forecast distribution is the forecast.
@@ -74,7 +81,7 @@ A data check appears under each box as soon as data are pasted. Each line may st
 - MI and PACF rank the lags on the prepared learning series only (mean profile removed if chosen), once per horizon; the test series never enters the ranking. PCA keeps a number of components, not a share of variance.
 - Reduction works for AR, ELM, complex-valued AR (PCA fitted on the real part) and ARMA(p, 1) (MI or PACF lags in Hannan–Rissanen; no PCA). The inputs finally kept are shown on each model card and saved in the job file, the JSON and the CSV.
 - Each setting on the model cards has a short definition; a CV badge marks values chosen by cross-validation.
-- Short tests under the diagnostic plots: r² with Williams test against the best model, χ² test of PIT uniformity, Jarque–Bera test of the errors. p-values are indicative, since errors are autocorrelated.
+- Short tests under the diagnostic plots: Student t test of r ≠ 0 (forecast against observation), χ² test of PIT uniformity, Jarque–Bera test of the test errors (the same errors as the QQ plot). p-values are indicative, since errors are autocorrelated.
 - CSV export starts with `#` comment lines (settings and kept inputs); read it with `pandas.read_csv(..., comment='#')`.
 - Six metrics ticked by default (nRMSE, nMAE, R², NICEΣ, PICP, nCRPS); all others stay available.
 
@@ -123,6 +130,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.6.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

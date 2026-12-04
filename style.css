@@ -278,3 +278,23 @@ details.sec>div{max-width:1120px}
 .radio label{display:block}.radio input{margin:0 8px 0 0;vertical-align:-2px}
 .meq{margin:4px 0 6px;overflow-x:auto;overflow-y:hidden}
 #glossary h4{margin:14px 0 2px;font-size:1rem;color:var(--link)}#glossary dl.gloss{margin:0}
+
+/* Active annual-cycle setting in the local 1.7.1 candidate. */
+.chk.annual-active{border-left:3px solid var(--link);padding:7px 9px;background:var(--soft);border-radius:4px}
+
+/* Local 1.7.1 diagnostic cards. White plots, explicit criteria and shared error KDE. */
+.diagnostic-layout{min-width:0}.fan-plots{margin-bottom:18px}
+.diagnostic-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.diagnostic-card{margin:0;min-width:0;padding:14px;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.diagnostic-card h4{margin:0 0 9px;font-size:1rem}.diagnostic-card canvas{display:block;width:100%;margin:8px 0}
+.diagnostic-card figcaption,.plot-note,.wilcoxon-verdict{font-size:.82rem;line-height:1.5;color:var(--muted);margin:9px 0 0}
+.plot-best{border-left:4px solid var(--best-color);padding:8px 10px;background:var(--soft);color:var(--ink);font-size:.86rem;overflow-wrap:anywhere}
+.plot-best span{display:block;font-weight:700;color:var(--best-color)}.plot-best small{display:block;margin-top:3px;color:var(--muted)}
+.plot-legend{display:flex;flex-direction:column;gap:3px;margin:9px 0;min-height:70px;font-size:.73rem;line-height:1.4;color:var(--muted)}
+.plot-legend span{overflow-wrap:anywhere}.plot-legend i{display:inline-block;width:12px;height:3px;margin:0 6px 3px 0}
+.bias-notes{margin:10px 0;border-left:3px solid #b07d12;padding:1px 10px;font-size:.84rem;line-height:1.5}.bias-notes p{margin:6px 0}.bias-notes small{color:var(--muted)}
+.wilcoxon-verdict ul{padding-left:17px;margin:6px 0}.wilcoxon-verdict li{margin:5px 0}
+@media(max-width:1100px){.diagnostic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){.diagnostic-grid{grid-template-columns:minmax(0,1fr)}.diagnostic-card{padding:10px}.plot-legend{min-height:0}}
+
+.wilcoxon-verdict table{width:100%;margin:7px 0;border-collapse:collapse;font-size:.74rem;line-height:1.35}.wilcoxon-verdict th,.wilcoxon-verdict td{padding:5px 4px;white-space:normal;text-align:left;overflow-wrap:anywhere}.wilcoxon-verdict th:last-child,.wilcoxon-verdict td:last-child{white-space:nowrap}

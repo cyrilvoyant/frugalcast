@@ -1,7 +1,7 @@
 /* pred-lab engine (Nov 2026). Frugal forecasting models of Cyril Voyant's repositories, without clear sky.
    Pure functions, no DOM: runs in a Web Worker (worker.js) and in Node (checks against the Python reference).
    Conventions follow PV_ELM_pred (utils.py, elm_common.py, blend_*.py, dr_ar_ols.py, dr_elm_ridge.py):
-   - the forecast series follows the learning series in time; index j of the joined series S has phase j mod T;
+   - the test series follows the learning series in time; index j of the joined series S has phase j mod T;
    - a sample is an issue time t: inputs S[t-LB+1..t], target S[t+h];
    - lag inputs standardized with the mean and sd (ddof = 1) of the learning rows; cyclic sin/cos of the target index;
    - hyperparameters chosen by expanding-window temporal CV (k = 5, 4 folds) on the learning series only;
@@ -311,7 +311,7 @@
     const M = T < 8 ? 32 : Math.min(periods * T, 500);
     return [...new Set([0.1, 0.25, 0.5, 1].map(k => Math.max(1, Math.round(k * M))))];
   };
-  /* issue times: learning samples (target inside the learning series) and forecast samples (target in the forecast series).
+  /* issue times: learning samples (target inside the learning series) and forecast samples (target in the test series).
      t0 leaves room for the longest input window and for one cycle, so that every model is scored on the same samples. */
   E.samples = function (ctx, h) {
     // the inputs actually offered (a fixed value outside the grid, or 2 periods in FrugalCast Local, may be longer than the default grid)
@@ -321,9 +321,9 @@
     const t0 = Math.max(lbMax - 1, T * Math.ceil(h / Math.max(T, 1)) - h, h, 47, 0);
     const tr = [], te = [];
     for (let t = t0; t + h <= ctx.Ntr - 1; t++) tr.push(t);
-    // The last learning observation is available at the first scored issue time. With cfg.gap (the series to forecast
+    // The last learning observation is available at the first scored issue time. With cfg.gap (the test series
     // was taken later, for instance one year after: Cyril, 2026-11-25), the first issue time leaves a whole input window
-    // inside the series to forecast, so that no input comes from the learning series.
+    // inside the test series, so that no input comes from the learning series.
     for (let t = ctx.cfg && ctx.cfg.gap ? ctx.Ntr + t0 : Math.max(ctx.Ntr - 1, t0); t + h < ctx.N; t++) te.push(t);
     return { tr, te };
   };
@@ -341,7 +341,52 @@
     });
   };
 
+  const BC = typeof module==='object'&&module.exports ? require('./boxcox.js') : root.FrugalCastBoxCox;
+  E.boxcox = BC;
+  const bcContexts=new WeakMap();
+  function boxcoxContext(raw,ntrain){
+    let cache=bcContexts.get(raw);if(!cache){cache=new Map();bcContexts.set(raw,cache);}
+    if(!cache.has(ntrain)){
+      const fit=BC.fit(raw.subarray(0,ntrain)),values=raw.map(v=>BC.forward(v,fit.boxcoxLambda));
+      if(!values.every(Number.isFinite))throw new Error('Box-Cox transformed values exceed the finite numeric range. Change the data units or disable Box-Cox.');
+      cache.set(ntrain,{fit,values});
+    }
+    return cache.get(ntrain);
+  }
+  const cvScale=ctx=>ctx.boxcox?1:ctx.scale;
+  function boxcoxForwardLimit(v,lambda){
+    if(v===0)return lambda>0?-1/lambda:-Infinity;
+    if(v===Infinity)return lambda<0?-1/lambda:Infinity;
+    return BC.forward(v,lambda);
+  }
+  function attachCalibration(fold,ctx,original,h){
+    if(!ctx.boxcox)return fold;
+    const lambda=ctx.boxcox.boxcoxLambda;
+    // Final lambda is used only to express OOF errors in one calibration space.
+    // The CV score and every fit use the fold's own transformation instead.
+    fold.calibrationAt=(t,prediction)=>
+      (BC.forward(original[t+h],lambda)-boxcoxForwardLimit(fold.context.toOriginal(prediction,t+h),lambda))/ctx.scale;
+    return fold;
+  }
+  function inverseBoxcoxDistribution(pred,bd,lambda,clip){
+    const counts={forecast:{},lower:{},upper:{},centiles:{}},back=z=>clip(BC.inverse(z,lambda));
+    const counted=(z,where)=>{
+      const value=back(z),kind=lambda!==0&&lambda*z+1<=0?(lambda>0?'zero-extension':'unbounded-extension'):
+        Number.isFinite(z)&&value===Infinity?'overflow':Number.isFinite(z)&&value===0?'underflow':Number.isNaN(value)?'invalid':null;
+      if(kind)counts[where][kind]=(counts[where][kind]||0)+1;
+      return value;
+    };
+    const point=pred.map(z=>counted(z,'forecast')),lo=bd.lo.map(z=>counted(z,'lower')),hi=bd.hi.map(z=>counted(z,'upper'));
+    for(let i=0;i<pred.length;i++)for(let k=0;k<99;k++)counted(bd.cq(i,k),'centiles');
+    const total=Object.values(counts).reduce((s,c)=>s+Object.values(c).reduce((a,b)=>a+b,0),0),notes={...bd.notes};
+    if(total)notes.boxcoxDomain=`Box-Cox inverse: ${total} extended, overflowing or underflowing values across forecasts, bounds and the 99 centiles; see boxcox.counts. Zero and unbounded extensions follow the inverse domain. Some scores can be infinite.`;
+    return {pred:point,counts,band:{...bd,lo,hi,notes,cq:(i,k)=>back(bd.cq(i,k)),
+      pitSpan:(y,i)=>bd.pitSpan(boxcoxForwardLimit(y,lambda),i)}};
+  }
+
   function preparedContext(raw, ntrain, cfg, forecastStart = ntrain) {
+    const originalRaw=raw,bc=cfg.boxcox?boxcoxContext(raw,ntrain):null;
+    if(bc)raw=bc.values;
     const train = raw.subarray(0, ntrain);
     const center = cfg.prep === 'center' || cfg.prep === 'standard' ? mean(train) : 0;
     const scale = cfg.prep === 'standard' ? (sd1(train) || 1) : 1;
@@ -359,12 +404,13 @@
     const S = prof ? raw.map((v, j) => v - prof[j % prof.length])
       : center !== 0 || scale !== 1 ? raw.map(v => (v - center) / scale) : raw;
     const nonneg = S.subarray(0, ntrain).every(v => v >= 0);
-    const origNonneg = train.every(v => v >= 0);
+    const origNonneg = originalRaw.subarray(0,ntrain).every(v => v >= 0);
     const clip = cfg.clip !== false && origNonneg ? (v => Math.max(0, v)) : (v => v);
     // toOriginal(v, j): back to the units of the series for a forecast whose target is at index j
     return { raw, S, Ntr: ntrain, N: raw.length, cfg, T: cfg.T, center, scale, prof, nonneg, origNonneg, clip,
-      toOriginal: (v, j) => clip(v * scale + level(j)),
-      // clock position of value j: with a series to forecast taken later (cfg.gap), its values are counted from its own first value,
+      toOriginal: (v, j) => clip(bc?BC.inverse(v*scale+level(j),bc.fit.boxcoxLambda):v*scale+level(j)),
+      ...(bc?{boxcox:bc.fit,toTransformed:(v,j)=>v*scale+level(j)}:{}),
+      // clock position of value j: with a test series taken later (cfg.gap), its values are counted from its own first value,
       // which starts at the hour (and, with cfg.gapSameDay, on the day of the year) of the first learning value
       pos: j => cfg.gap && j >= forecastStart ? j - forecastStart : j };
   }
@@ -1179,16 +1225,16 @@
         const available = Math.min(...smp.folds.map(f=>f.fitTs.length));
         if (LB > available) { rejected.push({inputs:LB, neighbours:LB, why:`only ${available} fit windows in the shortest validation prefix`}); continue; }
         const residuals = [], statistics = [];
-        for (const {a,b,fitTs,context,errorAt} of smp.folds) {
+        for (const {a,b,fitTs,context,errorAt,calibrationAt} of smp.folds) {
           const predictor = M.knn.fit(context,h,fitTs,{LB,stop});
           let ss=0, bias=0, count=0;
           for(let i=a;i<b;i++) {
-            const e=errorAt(smp.tr[i],predictor(smp.tr[i])); residuals.push(e);
+            const prediction=predictor(smp.tr[i]),e=errorAt(smp.tr[i],prediction);residuals.push(ctx.boxcox?calibrationAt(smp.tr[i],prediction):e);
             if(keepCV(smp,i)){ss+=e*e;bias+=e;count++;}
           }
-          statistics.push(foldStats(ss,bias,count,ctx.scale));
+          statistics.push(foldStats(ss,bias,count,cvScale(ctx)));
         }
-        const cv = mean(statistics.filter(f=>f.n).map(f=>f.rmse/ctx.scale));
+        const cv = mean(statistics.filter(f=>f.n).map(f=>f.rmse/cvScale(ctx)));
         tried.push({inputs:LB,neighbours:LB,cv,cvFolds:statistics});
         if(Number.isFinite(cv) && (!best || cv < best.cv)) best={LB,cv,residuals,statistics};
         progress?.();
@@ -1235,15 +1281,15 @@
     let best = null; const tried = [];
     for (const p of grid) {
       const resid = [], sc = [];
-      for (const { a, b, fitTs, context, errorAt } of smp.folds) {
+      for (const { a, b, fitTs, context, errorAt, calibrationAt } of smp.folds) {
         const f = m.fit(context, h, fitTs, p); let s = 0, nk = 0, bias = 0;
         for (let i = a; i < b; i++) {
-          const t = tr[i], e = errorAt(t, f(t)); if (keepCV(smp, i)) { s += e * e; bias += e; nk++; }
-          resid.push(f.scale ? e * ctx.scale / (f.scale(t) * context.scale) : e);
+          const t = tr[i],prediction=f(t), e = errorAt(t, prediction); if (keepCV(smp, i)) { s += e * e; bias += e; nk++; }
+          resid.push(ctx.boxcox?(f.scale?(context.S[t+h]-prediction)/f.scale(t):calibrationAt(t,prediction)):(f.scale?e*ctx.scale/(f.scale(t)*context.scale):e));
         }
-        sc.push(foldStats(s, bias, nk, ctx.scale));
+        sc.push(foldStats(s, bias, nk, cvScale(ctx)));
       }
-      const cv = mean(sc.filter(f => f.n).map(f => f.rmse / ctx.scale));
+      const cv = mean(sc.filter(f => f.n).map(f => f.rmse / cvScale(ctx)));
       tried.push(Object.assign({}, p, { cv, cvFolds: sc })); if (Number.isFinite(cv) && (!best || cv < best.cv)) best = { cv, p, resid, cvFolds: sc };
     }
     if (!best) throw new Error('No finite candidate for ' + m.name + '.');
@@ -1257,15 +1303,15 @@
     let best = null; const tried = [];
     for (const LB of lbs) {
       const resid = [], sc = [];
-      for (const { a, b, fitTs, context, errorAt } of smp.folds) {
+      for (const { a, b, fitTs, context, errorAt, calibrationAt } of smp.folds) {
         const f = m.fit(context, h, fitTs, { LB, _trTs: fitTs });
         let sum = 0, nk = 0, bias = 0;
         for (let i = a; i < b; i++) {
-          const e = errorAt(tr[i], f(tr[i])); if (keepCV(smp, i)) { sum += e * e; bias += e; nk++; } resid.push(e);
+          const prediction=f(tr[i]),e=errorAt(tr[i],prediction);if(keepCV(smp,i)){sum+=e*e;bias+=e;nk++;}resid.push(ctx.boxcox?calibrationAt(tr[i],prediction):e);
         }
-        sc.push(foldStats(sum, bias, nk, ctx.scale));
+        sc.push(foldStats(sum, bias, nk, cvScale(ctx)));
       }
-      const cv = mean(sc.filter(f => f.n).map(f => f.rmse / ctx.scale));
+      const cv = mean(sc.filter(f => f.n).map(f => f.rmse / cvScale(ctx)));
       tried.push({ inputs: LB, cv, cvFolds: sc }); if (Number.isFinite(cv) && (!best || cv < best.cv)) best = { cv, LB, resid, cvFolds: sc };
       progress && progress();
     }
@@ -1323,24 +1369,24 @@
         const residuals = options.map(() => new Float64Array(calibrationSize));
         let offset = 0;
         for (const [fi, fold] of smp.folds.entries()) {
-          const { a, b, fitEnd, errorAt } = fold, { x, y } = prepared[fi];
+          const { a, b, fitEnd, errorAt, calibrationAt } = fold, { x, y } = prepared[fi];
           const H = hidden(x, layer, activation, nMax);
           const stats = m.ols ? null : hiddenStats(H, y, nMax, fitEnd);
           for (const [i, { n, params }] of options.entries()) {
             const predict = fitHiddenModel(m, H, nMax, n, y, fitEnd, params, stats);
             let sum = 0, nk = 0, bias = 0;
             for (let r = a; r < b; r++) {
-              const e = errorAt(tr[r], predict(H, r));
-              residuals[i][offset + r - a] = e;
+              const prediction=predict(H,r),e=errorAt(tr[r],prediction);
+              residuals[i][offset+r-a]=ctx.boxcox?calibrationAt(tr[r],prediction):e;
               if (keepCV(smp, r)) { sum += e * e; bias += e; nk++; }
             }
-            foldResults[i].push(foldStats(sum, bias, nk, ctx.scale));
+            foldResults[i].push(foldStats(sum, bias, nk, cvScale(ctx)));
           }
           offset += b - a;
         }
         for (const [i, { n, params }] of options.entries()) {
           const cvFolds = foldResults[i];
-          const cv = mean(cvFolds.filter(f => f.n).map(f => f.rmse / ctx.scale));
+          const cv = mean(cvFolds.filter(f => f.n).map(f => f.rmse / cvScale(ctx)));
           tried.push(Object.assign({ inputs: LB, neurons: n }, selection ? { ...chosenInputDetails(ctx, h, null), candidatePool: selection.pool } : {}, params.ridge === 'gcv' ? { ridge: 'GCV' } : params, { candidate, cv, cvFolds }));
           if (Number.isFinite(cv) && (!best || cv < best.cv)) {
             best = { cv, LB, candidate, n, params, layer, resid: residuals[i], cvFolds };
@@ -1644,7 +1690,7 @@
   E.preparedView = function (train, test, cfg) {
     const gapTrim = cfg.gap && cfg.T >= 2 ? train.length % cfg.T : 0, tr = gapTrim ? train.slice(0, train.length - gapTrim) : train;
     const c = preparedContext(Float64Array.from(tr.concat(test)), tr.length, cfg);
-    return { train: Array.from(c.S.subarray(0, tr.length)), test: Array.from(c.S.subarray(tr.length)), rawTrain: tr, rawTest: test };
+    return { train: Array.from(c.S.subarray(0, tr.length)), test: Array.from(c.S.subarray(tr.length)), rawTrain: tr, rawTest: test, ...(c.boxcox?{boxcox:c.boxcox}:{}) };
   };
   E.modelWarnings = function(job) {
     const T=Number(job.cfg?.T), cycles=T>=2?Math.floor((job.train?.length||0)/T):0;
@@ -1654,7 +1700,8 @@
   E.run = function (job, hooks) {
     hooks = hooks || {};
     const cfg = job.cfg;
-    // not right after (cfg.gap): the series to forecast starts at the hour of the first learning value, so the learning series
+    if(cfg.boxcox&&!job.train.concat(job.test).every(v=>Number.isFinite(v)&&v>0))throw new Error('Box-Cox needs every learning and test value > 0 and finite. No shift is added.');
+    // not right after (cfg.gap): the test series starts at the hour of the first learning value, so the learning series
     // ends on whole periods; its last (length mod T) values are not used (Cyril 2026-11-25: no whole-periods rule for the user)
     const gapTrim = cfg.gap && cfg.T >= 2 ? job.train.length % cfg.T : 0;
     if (gapTrim) job = Object.assign({}, job, { train: job.train.slice(0, job.train.length - gapTrim) });
@@ -1663,14 +1710,15 @@
     prepareInputSelection(job,ctx);
     const { center: m0, scale: s0, origNonneg, clip: clipO } = ctx;
     cfg.lbOpts = cfg.lbOpts || E.inputOptions(cfg.T);
-    const clip = (cfg.clip !== false && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
+    const clip = (!cfg.boxcox && cfg.clip !== false && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
     const out = { horizons: [], skipped: [], nonneg: origNonneg, prep: { mean: m0, sd: s0, profile: ctx.prof ? Array.from(ctx.prof) : undefined, preparedNonneg: ctx.nonneg, learningTrimmed: gapTrim } };
+    if(ctx.boxcox){out.boxcoxLambda=ctx.boxcox.boxcoxLambda;out.prep.boxcox={...ctx.boxcox,foldsByHorizon:[],order:['Box-Cox on raw values','preparation','model','undo preparation','inverse Box-Cox','clip in original units']};}
     if(cfg.armaMethod==='moments'&&job.models.includes('arma'))out.migrationNotes=['moments retired in 1.5.1, HR direct used'];
     const warnings=E.modelWarnings(job);if(warnings.length)out.modelWarnings=warnings;
     if (inputSelections.has(cfg)) out.inputSelection = Array.from(inputSelections.get(cfg), ([h, value]) => ({ h, ...value }));
     if (gapTrim) out.gapTrim = gapTrim;
-    if (cfg.gap && cfg.weekly && cfg.gapSameDay !== true) throw new Error('The series to forecast does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
-    if (cfg.gap && cfg.annual && cfg.gapSameDay !== true) throw new Error('The series to forecast was taken later: the day of the year can be used only when both series start on the same day of the year and at the same hour (confirm it, or untick “annual”).');
+    if (cfg.gap && cfg.weekly && cfg.gapSameDay !== true) throw new Error('The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
+    if (cfg.gap && cfg.annual && cfg.gapSameDay !== true) throw new Error('The test series was taken later: the day of the year can be used only when both series start on the same day of the year and at the same hour (confirm it, or untick “annual”).');
     let sol = null;
     if (cfg.solar) {
       if (!origNonneg || job.test.some(v => v < 0)) throw new Error('Solar series: learning and test values must be nonnegative before centring or scaling. Correct the source data or untick Solar series.');
@@ -1682,16 +1730,16 @@
         const c = cfg.solar, stepMin = c.stepMin === undefined || c.stepMin === null ? (cfg.T >= 2 && 1440 % cfg.T === 0 ? 1440 / cfg.T : NaN) : c.stepMin;
         if (!(stepMin > 0)) throw new Error('Sun position: give the time step (minutes), or a period T that divides one day (24 for hourly, 288 for 5-min steps).');
         const at = (start, n) => solarMask({ start, stepMin, stamp: c.stamp === undefined ? 'start' : c.stamp, lat: c.lat, lon: c.lon, dayMin: c.dayMin }, n);
-        if (cfg.gap && !c.startTest) throw new Error('Sun position: the series to forecast does not follow the learning series, so give the time of its first value too.');
-        if (cfg.gap) { // two clocks: the learning series from c.start, the series to forecast from c.startTest
+        if (cfg.gap && !c.startTest) throw new Error('Sun position: the test series does not follow the learning series, so give the time of its first value too.');
+        if (cfg.gap) { // two clocks: the learning series from c.start, the test series from c.startTest
           const a = at(c.start, job.train.length), b = at(c.startTest, job.test.length), cat = (x, y) => { const z = new x.constructor(x.length + y.length); z.set(x); z.set(y, x.length); return z; };
           if (cfg.T >= 2) { // same phase: the two starts are a whole number of periods apart
             const P = cfg.T * stepMin * 60000, off = Date.parse(c.startTest) - Date.parse(c.start), rem = ((off % P) + P) % P;
-            if (!Number.isFinite(off)) throw new Error('Sun position: the times of the first learning value and of the first value to forecast must be valid ISO 8601 times.');
-            if (Math.min(rem, P - rem) > 500) throw new Error(`Same phase: the series to forecast must start at the same phase of the period as the learning series (the same hour for hourly data with a daily cycle). Its first time is ${Math.round(rem / 60000)} min after a whole number of periods from the first learning time.`);
+            if (!Number.isFinite(off)) throw new Error('Sun position: the times of the first learning value and of the first test value must be valid ISO 8601 times.');
+            if (Math.min(rem, P - rem) > 500) throw new Error(`Same phase: the test series must start at the same phase of the period as the learning series (the same hour for hourly data with a daily cycle). Its first time is ${Math.round(rem / 60000)} min after a whole number of periods from the first learning time.`);
           }
           if (cfg.annual) { const md = t => new Date(Date.parse(t)).toISOString().slice(5, 19).replace('T', ' ');
-            if (md(c.start) !== md(c.startTest)) throw new Error(`Same day: with “annual”, a series to forecast taken later must start on the same day of the year and at the same hour (UTC) as the learning series. Learning: ${md(c.start)}, to forecast: ${md(c.startTest)} (month-day hour). Untick “annual”.`); }
+            if (md(c.start) !== md(c.startTest)) throw new Error(`Same day: with “annual”, a test series taken later must start on the same day of the year and at the same hour (UTC) as the learning series. Learning: ${md(c.start)}, test: ${md(c.startTest)} (month-day hour). Untick “annual”.`); }
           sol.mask = { night: cat(a.night, b.night), day: cat(a.day, b.day), elev: cat(a.elev, b.elev) };
         } else sol.mask = at(c.start, Sorig.length);
         const nightLearn = sol.mask.night.subarray(0, job.train.length), prodNight = job.train.filter((v, j) => nightLearn[j] && v > 0).length;
@@ -1727,14 +1775,15 @@
     for (const h of cfg.horizons) {
       const smp = E.samples(ctx, h);
       if (smp.tr.length < 50) throw new Error(`Horizon ${h}: only ${smp.tr.length} learning samples once the input windows are set aside; paste a longer learning series (at least ${3 * Math.max(...cfg.lbOpts) + h + 50} values).`);
-      if (!smp.te.length && !hooks.capture) throw new Error(`Horizon ${h}: the forecast series is too short to score anything at this horizon.`);
+      if (!smp.te.length && !hooks.capture) throw new Error(`Horizon ${h}: the test series is too short to score anything at this horizon.`);
       smp.folds = E.purgedFolds(smp.tr, h, cfg.folds).map(({ a, b, fitEnd }) => {
         const fitTs = smp.tr.slice(0, fitEnd);
         const context = preparedContext(Sorig, fitTs[fitEnd - 1] + h + 1, cfg, ctx.Ntr);
         // One common unit for CV comparison and interval calibration, even with per-fold preparation.
-        const errorAt = (t, prediction) => (Sorig[t + h] - context.toOriginal(prediction, t + h)) / s0;
-        return { a, b, fitEnd, fitTs, context, errorAt };
+        const errorAt=(t,prediction)=>(Sorig[t+h]-context.toOriginal(prediction,t+h))/(cfg.boxcox?1:s0);
+        return attachCalibration({a,b,fitEnd,fitTs,context,errorAt},ctx,Sorig,h);
       });
+      if(ctx.boxcox)out.prep.boxcox.foldsByHorizon.push({h,folds:smp.folds.map(f=>({learningValues:f.context.Ntr,boxcoxLambda:f.context.boxcox.boxcoxLambda}))});
       if (!smp.folds.length) throw new Error(`Horizon ${h}: not enough learning samples for purged cross-validation; paste a longer learning series.`);
       if (attentionOn(ctx)) { // fixed b=1; common context supplies descriptive mean weights
         const shared = { ctx, tr: smp.tr, cache: new Map() }; ctx.attentionMain = shared; for (const fold of smp.folds) fold.context.attentionMain = shared;
@@ -1775,10 +1824,10 @@
       let raw = null;
       if (ctx.prof) {
         const cfgN = Object.assign({}, cfg, { prep: 'none' }), ctxN = preparedContext(Sorig, ctx.Ntr, cfgN);
-        raw = { ctx: ctxN, clip: (cfg.clip !== false && ctxN.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v),
+        raw = { ctx: ctxN, clip: (!cfg.boxcox && cfg.clip !== false && ctxN.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v),
           smp: Object.assign({}, smp, { folds: smp.folds.map(f => {
             const context = preparedContext(Sorig, f.fitTs[f.fitEnd - 1] + h + 1, cfgN, ctx.Ntr);
-            return Object.assign({}, f, { context, errorAt: (t, prediction) => (Sorig[t + h] - context.toOriginal(prediction, t + h)) / s0 });
+            return attachCalibration({...f,context,errorAt:(t,prediction)=>(Sorig[t+h]-context.toOriginal(prediction,t+h))/(cfg.boxcox?1:s0)},ctx,Sorig,h);
           }) }) };
       }
       for (const id of ids) {
@@ -1791,7 +1840,7 @@
         else if (m.usesInputs) r = runAR(ctx, m, h, smp, clip, tick);
         else { r = useRaw ? runSimple(raw.ctx, m, h, raw.smp, raw.clip) : runSimple(ctx, m, h, smp, clip); tick(); }
         // back to the units of the series (residuals scaled by s0; scaled residuals of complex AR stay unitless, their scale is mapped)
-        r.pred = r.pred.map((v, i) => mctx.toOriginal(v, smp.te[i] + h));
+        r.pred = r.pred.map((v,i)=>cfg.boxcox?mctx.toTransformed(v,smp.te[i]+h):mctx.toOriginal(v,smp.te[i]+h));
         if (r.scale) r.scale = r.scale.map(v => v * s0); else r.resid = r.resid.map(v => v * s0);
         // calibration errors: out-of-fold errors of folds 2 to 4 (same folds and order in every run* routine);
         // the first fold, fitted on the first block only (one fifth of the learning series), is left out
@@ -1809,7 +1858,8 @@
         // solar series: the global calibration group keeps daytime targets only (isDay, same rule as the scores)
         let gkeep = null;
         if (sol) { gkeep = []; for (const { a, b } of calFolds) for (let i = a; i < b; i++) gkeep.push(isDay(smp.tr[i] + h)); }
-        const bd0 = band(r.pred, cres, cfg.qlo, cfg.qhi, clipO, cfg.bandKind, r.scale, ph, asymmetric, gkeep);
+        let bd0=band(r.pred,cres,cfg.qlo,cfg.qhi,cfg.boxcox?(v=>v):clipO,cfg.bandKind,r.scale,ph,asymmetric,gkeep);
+        if(ctx.boxcox){const lambda=ctx.boxcox.boxcoxLambda,back=inverseBoxcoxDistribution(r.pred,bd0,lambda,clipO);r.boxcox={boxcoxLambda:lambda,forecast:r.pred,counts:back.counts};r.pred=back.pred;bd0=back.band;bd0.calibration={...bd0.calibration,boxcoxLambda:lambda,space:r.scale?'fold Box-Cox errors divided by fold volatility':'OOF predictions and observations remapped using the final Box-Cox lambda',selectionUnits:'original'};}
         bd0.calibration = Object.assign({}, bd0.calibration, { folds: `${smp.folds.length - calFolds.length + 1} to ${smp.folds.length} of ${smp.folds.length}`, perPhase: !!ph });
         if (m.globalBand && cfg.bandPhase) bd0.notes = Object.assign({}, bd0.notes, { globalBand: `${m.name}: a constant forecast, so one global interval (not per phase).` });
         if (hooks.capture) hooks.capture({ id, h, ctx, smp, r, bd: bd0 });
@@ -1819,10 +1869,10 @@
         if (night) r.pred = r.pred.map((v, i) => (night[i] ? 0 : v));
         const sbd = selectBand(bd);
         H.models[id] = { pred: r.pred, lo: bd.lo, hi: bd.hi, chosen: r.chosen || {}, nparams: r.nparams || 0, cv: r.cv,
-          tried: (r.tried || []).map(o => Object.assign({}, o, { cvRmse: o.cv * s0 })), cvDen: cvNormal.value, cvFolds: r.cvFolds,
-          cvRmse: r.cv * s0, score: scores(sy, sub(r.pred), sp, sbd, cfg.norm, cfg.qlo, cfg.qhi), resid: { lo: bd.rlo, hi: bd.rhi, n: cres.length },
+          tried: (r.tried || []).map(o => Object.assign({}, o, { cvRmse: o.cv * (cfg.boxcox?1:s0) })), cvDen: cvNormal.value, cvFolds: r.cvFolds,
+          cvRmse: r.cv * (cfg.boxcox?1:s0), score: scores(sy, sub(r.pred), sp, sbd, cfg.norm, cfg.qlo, cfg.qhi), resid: { lo: bd.rlo, hi: bd.rhi, n: cres.length },
           scoreAll: pick ? scores(y, r.pred, persAll, bd, cfg.norm, cfg.qlo, cfg.qhi) : undefined, night: night ? night.reduce((a, b) => a + b, 0) : 0,
-          interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null, fitted: exportState(id, r.fittedState), bandOffsets: bd0.offsets }; // fitted parameters (2026-12-02, Cyril: rerun outside FrugalCast); forecasts unchanged
+          interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null, fitted: exportState(id, r.fittedState), bandOffsets: bd0.offsets, ...(r.boxcox?{boxcox:r.boxcox}:{}) }; // fitted parameters (2026-12-02, Cyril: rerun outside FrugalCast); forecasts unchanged
       }
       H.persistence = scores(sy, sp, sp, band(sp, [0], cfg.qlo, cfg.qhi, v => v, 'gaussian'), cfg.norm, cfg.qlo, cfg.qhi);
       out.horizons.push(H);

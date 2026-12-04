@@ -2,7 +2,7 @@
    describe(id, model, cfg, prep, h) turns the fitted state kept by engine.js into the symbols of the protocol
    (protocol.html#model-<id>), with the meaning and unit of every value. The forecast can then be recomputed
    from the exported numbers and the two series alone; test/refit_outside.py in the GitHub repository does it for every model.
-   Index convention: j = 0, 1, 2 ... runs over the learning values followed by the values to forecast;
+   Index convention: j = 0, 1, 2 ... runs over the learning values followed by the test values;
    t is the issue index, the target is t + h. */
 (function (root) {
   'use strict';
@@ -43,7 +43,7 @@
     if (cfg.T >= 2 && cfg.hourly !== false) c.push({ input: 'sin phase, cos phase', kind: 'phase', T: cfg.T, formula: `a = 2 pi (q mod ${cfg.T}) / ${cfg.T}; sin a, cos a` });
     if (cfg.T >= 2 && cfg.weekly) c.push({ input: 'sin day of week, cos day of week', kind: 'week', T: cfg.T, formula: `a = 2 pi (floor(q / ${cfg.T}) mod 7) / 7` });
     if (cfg.T >= 2 && cfg.annual) c.push({ input: 'sin day of year, cos day of year', kind: 'year', T: cfg.T, formula: `d = floor(q / ${cfg.T}) mod 365.25; a = 2 pi d / 365.25` });
-    return c.length ? { at: 'the target index q = t + h' + (cfg.gap ? ', counted from the first value to forecast when that series was taken later' : ''), resetAtForecastSeries: !!cfg.gap, values: c, unit: 'none, between -1 and 1, used as they are' } : null;
+    return c.length ? { at: 'the target index q = t + h' + (cfg.gap ? ', counted from the first test value when that series was taken later' : ''), resetAtForecastSeries: !!cfg.gap, values: c, unit: 'none, between -1 and 1, used as they are' } : null;
   }
   const head = (id, name, h, data) => ({ model: id, name, protocol: `${PROTOCOL}#model-${id}`, horizon: h, data });
   const P = (value, meaning, unit) => ({ value, meaning, unit });
@@ -146,21 +146,23 @@
 
   // preparation and the way back to the units of the series (common to every model except the references)
   function preparation(prep, cfg, nonneg, solar) {
-    return { method: cfg.prep || 'none', mean: prep?.mean ?? 0, sd: prep?.sd ?? 1, profile: prep?.profile ? arr(prep.profile) : null,
+    const out = { method: cfg.prep || 'none', mean: prep?.mean ?? 0, sd: prep?.sd ?? 1, profile: prep?.profile ? arr(prep.profile) : null,
       forward: cfg.prep === 'profile' ? 'y(j) = series(j) - profile[j mod T]' : 'y(j) = (series(j) - mean) / sd',
       back: cfg.prep === 'profile' ? 'forecast = y_hat + profile[(t + h) mod T]' : 'forecast = y_hat sd + mean',
       clip: cfg.clip !== false ? { prepared: prep?.preparedNonneg ? 'y_hat below 0 is set to 0 (the prepared learning series has no negative value)' : 'none on y_hat (the prepared learning series has negative values)',
         series: nonneg ? 'after the way back, values below 0 are set to 0 (the learning series has no negative value)' : 'none after the way back (the learning series has negative values)' } : 'no clipping',
       learningTrimmedCount: prep?.learningTrimmed || 0,
-      learningTrimmed: prep?.learningTrimmed ? `the last ${prep.learningTrimmed} learning values are not used (series to forecast taken later, whole periods kept)` : null,
+      learningTrimmed: prep?.learningTrimmed ? `the last ${prep.learningTrimmed} learning values are not used (test series taken later, whole periods kept)` : null,
       night: solar ? 'solar series: at night the forecast and both limits are 0 (' + (solar.night || 'rule') + ')' : null,
       references: cfg.prep === 'profile' ? 'persistence and climatology use the series as it is (no profile removed, no way back)' : 'persistence and climatology go through the same preparation and way back as the other models (same forecast as on the plain series)',
       unit: 'mean and profile in the units of the series; sd in the units of the series (y is then dimensionless)' };
+    if(prep?.boxcox){out.boxcox=prep.boxcox;out.boxcoxLambda=prep.boxcox.boxcoxLambda;out.order=prep.boxcox.order;out.forward='Canonical Box-Cox on raw values, then '+out.forward;out.back=out.back+' in Box-Cox units, then inverse Box-Cox, then optional clipping in original units';out.clip=cfg.clip!==false?{prepared:'none with global Box-Cox',series:nonneg?'after inverse Box-Cox, values below 0 are set to 0':'none'}:'no clipping';out.references=cfg.prep==='profile'?'references use the Box-Cox series before profile removal':'references use the same Box-Cox preparation';out.unit='mean, profile and sd refer to Box-Cox transformed values; predictions and limits are exported in original units';} return out;
   }
   function intervals(m, cfg) {
-    return { formula: cfg.T >= 2 && cfg.bandPhase !== false ? 'lower = clip(forecast + lo[k]), upper = clip(forecast + hi[k]), k = (t + h) mod T' : 'lower = clip(forecast + lo), upper = clip(forecast + hi)',
+    const out = { formula: cfg.T >= 2 && cfg.bandPhase !== false ? 'lower = clip(forecast + lo[k]), upper = clip(forecast + hi[k]), k = (t + h) mod T' : 'lower = clip(forecast + lo), upper = clip(forecast + hi)',
       complexAR: 'for complex AR, lo and hi multiply the interval scale of the model', offsets: m.bandOffsets ?? null,
       unit: 'units of the series (complex AR: no unit, multiplied by its interval scale)', calibration: m.interval || null };
+    if(m.boxcox){out.boxcox={boxcoxLambda:m.boxcox.boxcoxLambda,counts:m.boxcox.counts};out.formula='undo affine preparation on the fitted prediction; add lo/hi times the interval scale in Box-Cox units; inverse Box-Cox on each point and bound; optional clip in original units';out.unit='Box-Cox transformed units; complex AR offsets are dimensionless and multiply its scale in those transformed units';} return out;
   }
   const api = { describe, preparation, intervals, inputs };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.FrugalCastFitted = api;

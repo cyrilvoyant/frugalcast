@@ -195,6 +195,18 @@ def model_forecasts(mid, F, y, raw, ts, h, T, N, Ntr, gap=False):
     raise KeyError(mid)
 
 
+def boxcox_forward(values, lam):
+    return np.log(values) if lam == 0 else np.expm1(lam * np.log(values)) / lam
+
+
+def boxcox_inverse(values, lam):
+    values = np.asarray(values, float)
+    with np.errstate(over='ignore', under='ignore', divide='ignore', invalid='ignore'):
+        if lam == 0: return np.exp(values)
+        base = 1 + lam * values
+        return np.where(base <= 0, 0.0 if lam > 0 else math.inf, np.exp(np.log1p(lam * values) / lam))
+
+
 def check(path):
     R = load(path); st = R['settings']; cfg = R.get('engineSettings', st); h = R['horizon']; T = cfg['T']
     T = 0 if T == 'none' else int(T)
@@ -202,28 +214,35 @@ def check(path):
     learn = st['learn'][:-trim] if trim else st['learn']
     raw = np.array(learn + st['forecast'], float); Ntr = len(learn); N = len(raw); ts = R['issue']
     pr = R['preparation']; prof = np.array(pr['profile']) if pr['profile'] else None
+    original_raw = raw.copy(); bc = pr.get('boxcox'); lam = bc['boxcoxLambda'] if bc else None
+    if bc: raw = boxcox_forward(raw, lam)
     y = raw - prof[np.arange(N) % T] if prof is not None else (raw - pr['mean']) / pr['sd']
     clip_on = isinstance(pr['clip'], dict); learn_nonneg = clip_on and pr['clip']['series'].startswith('after'); prep_nonneg = clip_on and pr['clip']['prepared'].startswith('y_hat below 0')
-    obs = raw[[t + h for t in ts]]; sd = obs.std(ddof=1) or 1; worst = 0; bad = []
+    obs = original_raw[[t + h for t in ts]]; sd = obs.std(ddof=1) or 1; worst = 0; bad = []
     for mid, M in R['models'].items():
         F = M['fitted']; is_ref = mid in ('persistence', 'climatology') and prof is not None
         model_forecasts.prep = pr
         yh = np.array(model_forecasts(mid, F, y, raw, ts, h, T, N, Ntr, cfg.get('gap', False)), float)
-        if is_ref: f = np.maximum(yh, 0) if clip_on and learn_nonneg else yh
+        if is_ref: f = np.maximum(yh, 0) if not bc and clip_on and learn_nonneg else yh
         else:
-            if prep_nonneg: yh = np.maximum(yh, 0)
+            if prep_nonneg and not bc: yh = np.maximum(yh, 0)
             back = yh + prof[(np.array(ts) + h) % T] if prof is not None else yh * pr['sd'] + pr['mean']
-            f = np.maximum(back, 0) if clip_on and learn_nonneg else back
+            f = np.maximum(back, 0) if not bc and clip_on and learn_nonneg else back
+        transformed_point = f.copy()
+        if bc: f = boxcox_inverse(f, lam)
         night = np.array(R['night'], bool) if R.get('night') else None
         if night is not None: f = np.where(night, 0, f)
         expected = np.array(M['forecast'], float)
-        e = float(np.max(np.abs(f - expected))) / sd if np.isfinite(f).all() and np.isfinite(expected).all() else math.inf
+        same_inf = np.isinf(f) & (f == expected)
+        valid = not (np.isnan(f).any() or np.isnan(expected).any() or np.any((~np.isfinite(f) | ~np.isfinite(expected)) & ~same_inf))
+        e = (float(np.max(np.abs(f[~same_inf] - expected[~same_inf]))) / sd if np.any(~same_inf) else 0.0) if valid else math.inf
         # intervals: forecast (before the night rule) plus the calibrated offsets of the target phase
-        off = M['intervals']['offsets']; pre = f
+        off = M['intervals']['offsets']; pre = transformed_point if bc else f
         if isinstance(off, list): lo = np.array([off[(t + h) % T]['lo'] for t in ts], float); hi = np.array([off[(t + h) % T]['hi'] for t in ts], float)
         else: lo, hi = np.full(len(ts), off['lo'], dtype=float), np.full(len(ts), off['hi'], dtype=float)
         sc = np.array(model_forecasts.scale) * (pr['sd'] if prof is None else 1) if mid == 'complexar' else 1
         L = pre + np.where(sc == 0, 0, lo * sc); U = pre + np.where(sc == 0, 0, hi * sc)
+        if bc: L, U = boxcox_inverse(L, lam), boxcox_inverse(U, lam)
         if clip_on and learn_nonneg: L, U = np.maximum(L, 0), np.maximum(U, 0)
         if night is not None: L, U = np.where(night, 0, L), np.where(night, 0, U)
         with np.errstate(invalid='ignore'):

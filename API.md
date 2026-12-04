@@ -36,7 +36,7 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | Field | Values | Meaning |
 |---|---|---|
 | `learn` | array of numbers (or one string, one value per line) | Learning series: at most **50,000** values in a job file or link (10,000 when pasted by hand). Fits, choices of settings and intervals all come from it. |
-| `forecast` | array of numbers | Series to forecast: at most **50,000** values in a job file or link (10,000 when pasted by hand). It follows `learn` directly, with the same time step. It supplies the observed targets for evaluation. At each forecast origin, test values already observed can also be used as inputs; future values are not used. |
+| `forecast` | array of numbers | Test series: at most **50,000** values in a job file or link (10,000 when pasted by hand). It follows `learn` directly, with the same time step. It supplies the observed targets for evaluation. At each forecast origin, test values already observed can also be used as inputs; future values are not used. |
 | `period` | whole number of steps, or `"none"` | Steps per period (24 for hourly data with a daily cycle). `"none"`: no clock inputs; cyclic models are set aside. |
 | `weekly` | true / false | Day of the week (1 to 7, counted from the first day of the learning series; sine and cosine) as two extra inputs of AR, kNN and the ELMs (needs a period of one day; the learning series holds whole weeks). |
 | `annual` | true / false | Day of the year (sine and cosine) as two extra inputs of AR, kNN and the ELMs; the PAR works on the gap to the average year (mean of each hour of each calendar day over the years; TMY in the paper, Eq. 6). Needs one period = one day and at least one year of learning data (5 for the PAR); a job that asks for it otherwise is refused. |
@@ -52,14 +52,16 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | `interval.mode` | asymmetric (default), symmetric | Selects signed-error or absolute-error calibration. Saved and shared jobs record it explicitly. `mode: "symmetric"` uses `coverage`; explicit lower/upper levels require asymmetric mode. |
 | `interval.perPhase` | true (default) / false | Conformal ranks of errors at the same phase of the period. Width can vary with phase. Needs a period. Fewer than 20 errors or insufficient ranks for the bounds/99 centiles trigger a reported fallback to global errors. Climatology always uses a global interval. |
 | `prep` | none, center, standard, profile | Centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs `period` ≥ 2). Outputs come back in the original units. Persistence and climatology use the raw series with profile removal; their forecasts are unchanged after reversing centring or scaling. |
+| `boxcox` | true, false (default false) | Since 1.7.1. Box-Cox power on the raw series before `prep`, (y^λ − 1)/λ or log y. λ is chosen by maximum likelihood on the learning series (grid −2 to 2, step 0.01). Needs every value > 0: otherwise the job is refused, no shift is added. Every forecast, centile and limit is sent back to the original units; the forecast is then the median, not the mean. |
+| `boxcoxLambda` | number, written by Save file | The λ found when the file was saved. Information only: on opening, λ is estimated again from the series, not imposed. |
 | `norm` | mean, sd, none | Divisor of the normalized errors (nRMSE, nMAE…). Normalized errors are fractions: 0.22, not 22 %. |
 | `clip` | true (default) / false | Set forecasts and limits below 0 to 0, when the learning series has no negative value. For GHI, GTI or PV, keep every hour (a regular grid is needed) and see `solar`. |
 | `label` | text | Shown above the data. |
-| `solar` | `{scoreOn, cvOn, night, lat, lon, start, startTest, stamp}` or null | Nonnegative solar series (GHI, GTI, PV). `night` sets the night rule (protocol § 5). `"sun"`: night = sun below the horizon at the start, centre and end of the step, from `lat` and `lon` (degrees, north and east positive), `start` (UTC time of the first learning value), `startTest` (UTC time of the first value to forecast, needed when it was taken later) and `stamp` (`start` (default), `centre` or `end` of the step); known in advance, so causal. `"observed"` (default when `night` is absent): where the observed target is 0, the forecast, its limits and its centiles are written as 0, and so is the persistence reference: **not causal**, a retrospective view. `"none"`: forecasts kept as computed. `scoreOn: "day"` (default) evaluates daytime targets only: sun higher than 5° with `"sun"`, positive observed targets otherwise. `"all"` evaluates all observed targets. Scores on positive targets do not depend on this rule; `"all"` includes the zeroed night and is optimistic. `cvOn: "day"` uses positive validation targets and skips empty folds in the selection mean, falling back to all targets if no fold qualifies. `cvOn: "all"` is the default. Intervals use the validation errors of folds 2 to 4; the global group (used without phases, by climatology and by phases with too few errors) keeps only the errors of daytime targets, or all of them when there is none. Preserve the regular time grid. |
+| `solar` | `{scoreOn, cvOn, night, lat, lon, start, startTest, stamp}` or null | Nonnegative solar series (GHI, GTI, PV). `night` sets the night rule (protocol § 5). `"sun"`: night = sun below the horizon at the start, centre and end of the step, from `lat` and `lon` (degrees, north and east positive), `start` (UTC time of the first learning value), `startTest` (UTC time of the first test value, needed when it was taken later) and `stamp` (`start` (default), `centre` or `end` of the step); known in advance, so causal. `"observed"` (default when `night` is absent): where the observed target is 0, the forecast, its limits and its centiles are written as 0, and so is the persistence reference: **not causal**, a retrospective view. `"none"`: forecasts kept as computed. `scoreOn: "day"` (default) evaluates daytime targets only: sun higher than 5° with `"sun"`, positive observed targets otherwise. `"all"` evaluates all observed targets. Scores on positive targets do not depend on this rule; `"all"` includes the zeroed night and is optimistic. `cvOn: "day"` uses positive validation targets and skips empty folds in the selection mean, falling back to all targets if no fold qualifies. `cvOn: "all"` is the default. Intervals use the validation errors of folds 2 to 4; the global group (used without phases, by climatology and by phases with too few errors) keeps only the errors of daytime targets, or all of them when there is none. Preserve the regular time grid. |
 
 ## 2. Two ways to send it
 
-A complete example, with settings and two real series (EDF Corsica, 4 weeks to learn, 2 days to forecast): [example-job.json](https://frugalcast.cyrilvoyant.com/example-job.json). Open it with **Open file**, then click **Run**.
+A complete example, with settings and two real series (EDF Corsica, 4 weeks to learn, 2 days for testing): [example-job.json](https://frugalcast.cyrilvoyant.com/example-job.json). Open it with **Open file**, then click **Run**.
 
 ### a. A link: `#job=…`
 
@@ -119,9 +121,9 @@ The page does not take jobs from other websites or pages (no `?job=` address, no
 
 **The two saves coincide.** `settings` is exactly the file of **Save file** (`frugalcast-job/1`, § 1), frozen at the Run click, with the two series when "Include my series" is ticked. **Open file** reads a results file back as a job (it takes its `settings`). `engineSettings` holds the same settings in the form the engine uses (`T`, `prep`, `act`…), plus the horizon.
 
-**Indices.** `issue` is the index t of each forecast issue time, counted from 0 over the learning values used followed by the values to forecast; the target is t + horizon. `step` is the position of the target in the series to forecast (1 = first value). At horizon h, the first forecast is issued from the last learning observation and targets step h. `night` (solar series) is 1 for a night target, where the forecast and both limits are 0; it saves you the sun-position computation of the protocol (§ 5).
+**Indices.** `issue` is the index t of each forecast issue time, counted from 0 over the learning values used followed by the test values; the target is t + horizon. `step` is the position of the target in the test series (1 = first value). At horizon h, the first forecast is issued from the last learning observation and targets step h. `night` (solar series) is 1 for a night target, where the forecast and both limits are 0; it saves you the sun-position computation of the protocol (§ 5).
 
-**Preparation** (`preparation`): `method` (none, center, standard, profile), `mean` and `sd` (units of the series), `profile` (T values in the units of the series: mean of the learning values of each phase), `forward` (series to prepared y), `back` (forecast of y to the units of the series), the two clipping rules and the night rule. With the mean profile removed, persistence and climatology use the plain series; otherwise they go through the same preparation as the others, which gives the same forecast.
+**Preparation** (`preparation`): `method` (none, center, standard, profile), `mean`, `sd`, `profile` (T phase means), `forward` (series to prepared y), `back` (forecast of y to the original units), the two clipping rules and the night rule. Statistics are in the units of the series when Box-Cox is off, or in Box-Cox units when it is on. Box-Cox precedes centring, scaling or profile removal. With the mean profile removed, persistence and climatology bypass profile removal but still use Box-Cox if selected; otherwise they use the same preparation as the other models.
 
 **Fitted model** (`fitted`, new in 1.6.0). For each model: the link to its equations in the protocol, the data it uses, the forecast formula, its inputs and its parameters. Every parameter has a `value`, a `meaning` and a `unit`, and its name is the symbol of the protocol (`b_0`, `b_j`, `beta`, `mu`, `s`, `lambda`, `phi`, `theta`, `c`…). The table below lists them. Inputs (`inputs`, for AR, kNN and the ELMs) give the vector in order, the lag numbers (lag l = y(t + 1 − l), oldest first), the mean `mu` and SD `s` used to standardise each lag, the PCA matrix `P` if any, the attention width `b` and rule `u_j = sqrt(L alpha_j) x_j` if selected, the optional `postStandardisation` means and SDs for weighted AR/ELM columns, and the clock inputs (sine and cosine of the phase, day of the week, day of the year, at the target index t + h).
 
@@ -144,9 +146,9 @@ The page does not take jobs from other websites or pages (no `?job=` address, no
 | knn | `k`, `d`; the bank = learning windows `bank.first` to `bank.last`, labels y(t′ + h) |
 | the 14 ELMs | `hidden.w` (n × d input weights), `hidden.w0` (biases), activation `g`; `beta`, `mu`, `s` (log-MSE: `mu_v`, `s_v`, `c`; Box-Cox: `mu_v`, `s_v`, `l`; GLM: `beta`, `c`) |
 
-`intervals.offsets` gives, per target phase k (or one pair without a period), the lower and upper offsets `lo` and `hi`, in the units of the series, calibrated on the validation errors (§ Interval calibration). Complex AR is the exception: its offsets have no unit and are multiplied by its interval scale, in the units of the series.
+`intervals.offsets` gives, per target phase k (or one pair without a period), the lower and upper offsets `lo` and `hi`, calibrated on the validation errors (§ Interval calibration). Without Box-Cox, add them to the forecast in the units of the series. With Box-Cox, add them to `models.<id>.boxcox.forecast` in Box-Cox units, then apply the inverse power and the clipping rules. Complex AR has dimensionless offsets: multiply them by its interval scale before adding them, on the same scale as that forecast. The exported `lower` and `upper` arrays are already in the original units; do not transform them again.
 
-**Disjoint series.** `preparation.learningTrimmedCount` is the number of trailing learning values omitted to retain whole periods. Recompute from the remaining learning values followed by the forecast series. `inputs.clocks.resetAtForecastSeries` says whether the clock restarts at the first forecast-series value. Validation keeps this same physical boundary; it does not restart clocks at each fit cutoff.
+**Disjoint series.** `preparation.learningTrimmedCount` is the number of trailing learning values omitted to retain whole periods. Recompute from the remaining learning values followed by the test series. `inputs.clocks.resetAtForecastSeries` says whether the clock restarts at the first test-series value. Validation keeps this same physical boundary; it does not restart clocks at each fit cutoff.
 
 **Attention.** `transform: "weighted-lags"` replaces lag values without adding any input. Each window has its own normalized Gaussian weights, alpha_j proportional to exp(-(x_1 - x_j)^2 / b^2), with the kernel width fixed at b = 1. AR and ELM export `postStandardisation.mu` and `.s`, fitted only on the fit rows; kNN has no second standardization. PAR exports the order and weights rule by phase; ARMA weights only its AR lags; complex AR weights both parts of each of its six complex inputs from their real levels. Clock inputs are unchanged. See [the complete conventions](https://frugalcast.cyrilvoyant.com/protocol#attention-formula).
 
@@ -172,7 +174,7 @@ The page is meant to be used by a person, with up to 50,000 values in a job. For
 
 The tool is free for research, teaching and any non-commercial use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
 
 Cite the papers of the models you use as well. After a job opened from a file or a link, the page offers a `.bib` file with the papers of the four models.
 
@@ -188,7 +190,7 @@ All models keep the same temporal cross-validation and final fit on the full lea
 
 - Symmetric (`interval.mode: "symmetric"`, with `interval.coverage`): sort absolute errors and take rank `ceil((n+1)*coverage/100)`, then forecast ± that margin.
 - Asymmetric (default; balanced levels from `interval.coverage`, or explicit `interval.lower` and `interval.upper`): use the positive errors for the upper limit and the negative errors for the lower limit, each at rank `ceil((m+1)*(2p-1))` of its own sorted absolute values (m = number of errors of that sign, p = level as a fraction); the median is the forecast (1.7.0). The lower and upper fields explicitly select this method, even for balanced tails.
-- Gaussian: a separate parametric method, residual mean ± normal quantile × residual standard deviation.
+- Gaussian: a separate parametric method, point forecast plus normal quantile × root mean square of calibration errors, with the model interval scale where present. The residual mean is not added. With Box-Cox, margins are applied before the inverse power, so equal margins need not stay equal in the original units.
 - A conformal rank outside 1…n is unbounded, not capped at the largest observed error. Small phase groups fall back to global errors; if global ranks also fail, the result carries a note. The 99 centiles, PIT, fan charts and approximate CRPS use the same quantile function. A zero forecast scale gives a point mass, including when an unscaled margin is infinite.
 - Model results include `interval` metadata: method (`mode`), calibration error count, folds used (`folds`), per-phase flag (`perPhase`), source and fallback phases. JSON exports encode unbounded numeric values as strings `"Infinity"` or `"-Infinity"`; unavailable values remain `null`. CSV uses `Infinity` / `-Infinity`. The screen shows ∞ and notes; an unbounded fan is truncated to the plot frame and labelled.
 
@@ -207,7 +209,9 @@ Saved jobs may include `retainedInputs` (by horizon and model) and legacy `fitte
 
 Downloaded forecast CSV starts with comment lines beginning `#` containing version, reduction, percentage, size, preparation and each model's retained inputs/parameters/diagnostics. The matrix header and numeric rows are unchanged. In pandas use `pd.read_csv(path, comment='#')`; other readers must skip `#` lines before parsing the header.
 
-Plot diagnostics use scored targets only: squared Pearson correlation with Williams comparisons of signed correlations; chi-square approximate uniformity diagnostic on PIT bin masses; Jarque–Bera on forecast errors. Autocorrelation, small samples and multiple comparisons limit p-value interpretation. See `/protocol`.
+The page diagnostics use the scored test targets. The scatter plot shows a two-sided Student t test of Pearson r ≠ 0 for each model, not a comparison of forecast accuracy. The QQ plot standardises the same test errors (forecast minus observation) used by Jarque–Bera. PIT has an approximate chi-square uniformity test; the violin uses the paired Wilcoxon comparison of absolute errors. Autocorrelation, small samples and multiple comparisons limit p-value interpretation. See `/protocol#plot-diagnostic-tests`.
+
+For export compatibility, the existing `diagnostics` object still contains `bestByR2` (highest squared Pearson correlation), `byModel.r`, `byModel.r2` and the legacy Williams comparisons of signed correlations. These fields are distinct from the forecast R² score. The page no longer displays Williams, and the new Student table adds no export field.
 
 
 ### ARMA reduction in 1.5.0
@@ -230,3 +234,20 @@ Every model forecasts directly: a separate fit for each horizon h predicts y(t+h
 ### Informational model warnings (1.5.1)
 
 When PAR is selected and floor(learning length / T) < 30, the page displays a short-history warning without refusing, clipping or changing the forecast. Saved jobs and result JSON include `modelWarnings` records (`model`, `code`, `cycles`, `message`); model input metadata in JSON/Save/commented CSV also carries its applicable warnings. Saved warnings are informational: the page recomputes them from the current series, selected models and period, rather than trusting an imported warning. At 30 complete cycles or more, this particular warning is absent; that is not a guarantee of stable or accurate forecasts.
+
+
+## Box-Cox power and diagnostic plots (1.7.1)
+
+`boxcox: true` applies the Box-Cox power to the raw series, then the preparation. In the results, `preparation.boxcox` holds `boxcoxLambda`, and the `forward` and `back` formulas start and end with the power. Each model also holds `boxcox.boxcoxLambda` and `boxcox.counts` (back-transformed values out of the domain, set to 0 for λ > 0 or +∞ for λ < 0). With `boxcox` false or absent, forecasts, interval limits and metric scores are unchanged from 1.7.0; diagnostic plots and displayed tests are updated as described above.
+The six diagnostic plots are descriptive and add no export field. A model with |nMBE| > 0.05 is flagged as biased on the page.
+
+## Input labels and the dated annual example
+
+The page calls the two inputs Learning series and Test series (forecast and scored).
+The JSON fields remain `learn` and `forecast`. Existing job files use the same format.
+The test series contains observed values so the page can compute scores.
+
+Solar GHI with UTC dates and Annual cycle on reuses the existing Kragujevac GHI values.
+It adds their UTC date column from the documented start, 2023-09-01T00:00Z, with one hour per step.
+It switches on `annual: true`. No new observations are added and the seven existing examples are unchanged.
+The active annual option is shown beside the checkbox. PAR still needs five years of learning data for its annual mode.

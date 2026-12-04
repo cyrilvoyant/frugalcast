@@ -91,6 +91,7 @@
   };
   let picked = store.get('metrics', ['nrmse', 'nmae', 'r2', 'niceS', 'picp', 'ncrps']).filter(k => MDEF[k]);
   let worker = null, result = null, job = null, ran = null, t0 = 0; // ran: the settings actually run, frozen at the click
+  let savedBoxcoxLambda=null;
   let filledNote = ''; // note left in the learning check by the last gap filling
   let maxLearn = 10000;   // pasted by hand; a job sent through the API may hold up to 50,000 values (API.md)
 
@@ -221,7 +222,7 @@
         }
       }
     }
-    if (id === 'learn' && T >= 2 && v.length % T && $('gap').checked) notes.push(`ℹ Not right after: the last ${v.length % T} learning value${v.length % T > 1 ? 's are' : ' is'} not used, so that the series to forecast starts at the hour of the first learning value.`);
+    if (id === 'learn' && T >= 2 && v.length % T && $('gap').checked) notes.push(`ℹ Not right after: the last ${v.length % T} learning value${v.length % T > 1 ? 's are' : ' is'} not used, so that the test series starts at the hour of the first learning value.`);
     if (T >= 2 && !D && id === 'fore' && !$('gap').checked) notes.push('⚠ No dates: the page takes this series as following the learning series right after its last value, so the phase is known. If it does not (later, or another site), tick the box below.');
     else if (id === 'fore' && T >= 2 && !$('gap').checked) notes.push('ℹ Right after the learning series: the phase is known, all sine/cosine inputs are kept.');
     if (id === 'fore' && $('gap').checked) notes.unshift(gapNote());
@@ -230,11 +231,11 @@
     if (id === 'learn' && filledNote) notes.unshift(filledNote);
     return { checks, notes, v, ok: checks.every(c => c[0]), gaps: gapCount };
   }
-  // series to forecast taken later (Cyril, 2026-11-25): the user confirms, or the dates show, whether both series start at the same hour
+  // test series taken later (Cyril, 2026-11-25): the user confirms, or the dates show, whether both series start at the same hour
   // and on the same day of the year. Not the same hour: no period at all (steps per period = none). Not the same day: no day of the year.
   let gapT = null; // steps per period saved while "taken later" switches the period off
   let gapAuto = false; // the last state came from the dates
-  const sunTimes = () => { // the two UTC times of the sun-position option, when the series to forecast does not follow
+  const sunTimes = () => { // the two UTC times of the sun-position option, when the test series does not follow
     if (!$('solar').checked || $('solNight').value !== 'sun' || !$('gap').checked) return null;
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/, a = $('solStart').value.trim(), b = $('solStartTest').value.trim();
     if (!iso.test(a) || !iso.test(b) || !isFinite(Date.parse(a)) || !isFinite(Date.parse(b))) return null;
@@ -245,7 +246,7 @@
     const L = splitDates($('learn').value), F = splitDates($('fore').value);
     if (!L || !F || L.invalid.length || F.invalid.length || L.dates.length < 2 || !F.dates.length) return sunTimes();
     const a = stamps(L.dates), b = stamps(F.dates); if (a.monthly !== b.monthly) return null;
-    if (a.monthly) { // month indices: follows when the first month to forecast is the month after the last learning month
+    if (a.monthly) { // month indices: follows when the first test month is the month after the last learning month
       const after = b.t[0] - a.t[a.t.length - 1], d = b.t[0] - a.t[0], mo = m => `${Math.floor(m / 12)}-${String(m % 12 + 1).padStart(2, '0')}`;
       return { follows: after === 1, hour: d % 12 === 0, day: false, kind: 'month', a: mo(a.t[0]), b: mo(b.t[0]), monthly: true }; // monthly: question 2 = same month of the year
     }
@@ -270,7 +271,7 @@
   }
   function syncGap() {
     const D = gapDates();
-    const auto = D && D.follows !== undefined; // series dates: the page sees whether the series to forecast follows
+    const auto = D && D.follows !== undefined; // series dates: the page sees whether the test series follows
     if (auto) $('gap').checked = !D.follows;
     else if (gapAuto) { $('gap').checked = false; $('sameHour').checked = true; $('sameDay').checked = false; } // dates gone: back to the user's own answer
     gapAuto = !!auto;
@@ -283,25 +284,45 @@
     $('gapBox').classList.toggle('hidden', !g);
     if (D && g) { $('sameHour').checked = D.hour; $('sameDay').checked = D.day; }
     for (const id of ['sameHour', 'sameDay']) { $(id).disabled = !!D; $(id).parentElement.classList.toggle('gapoff', !!D); } // set from the dates: greyed, not editable
-    $('gapHint').textContent = !g ? '' : D ? `From the ${D.sun ? 'two sun-position times' : 'dates'}: learning ${D.a}, to forecast ${D.b} (UTC).` : 'No dates: tick what is true.';
+    $('gapHint').textContent = !g ? '' : D ? `From the ${D.sun ? 'two sun-position times' : 'dates'}: learning ${D.a}, test ${D.b} (UTC).` : 'No dates: tick what is true.';
     const st = Date.parse($('solStart').value.trim()); $('solStartTest').placeholder = isFinite(st) ? new Date(new Date(st).setUTCFullYear(new Date(st).getUTCFullYear() + 1)).toISOString().slice(0, 16) + 'Z (for instance)' : 'UTC, with Z or an offset';
     $('solStartTest').classList.toggle('need', g && $('solar').checked && $('solNight').value === 'sun' && !$('solStartTest').value.trim());
     const off = g && !$('sameHour').checked;
     if (off && gapT === null) { gapT = $('T').value; $('T').value = 'none'; } else if (!off && gapT !== null) { $('T').value = gapT; gapT = null; }
-    $('T').disabled = off; $('T').title = off ? 'None: the series to forecast does not start at the same hour.' : '';
+    $('T').disabled = off; $('T').title = off ? 'None: the test series does not start at the same hour.' : '';
     const fit = presetsFromDates(); // with dates, only the presets that match the time step (Cyril 2026-11-25)
     if (!off && fit && fit.length && !fit.includes($('T').value)) $('T').value = fit[0];
     $('Tquick').querySelectorAll('button').forEach(b => { b.disabled = off || !!(fit && b.dataset.v !== 'none' && !fit.includes(b.dataset.v)); }); $('Tquick').classList.toggle('gapoff', off); // no period at all: the presets are greyed too
     syncSolar(); syncPeriod();
   }
-  function gapNote() { // short: which sine and cosine inputs are kept when the series to forecast does not follow
-    if ($('solar').checked && $('solNight').value === 'sun' && !$('solStartTest').value.trim()) return '⚠ Not right after, with the sun position: give the time of the first value TO FORECAST (Solar series, below), in UTC.';
+  function gapNote() { // short: which sine and cosine inputs are kept when the test series does not follow
+    if ($('solar').checked && $('solNight').value === 'sun' && !$('solStartTest').value.trim()) return '⚠ Not right after, with the sun position: give the time of the first test value (Solar series, below), in UTC.';
     const kind = gapKind(gapDates()), what = { hour: 'hour', day: 'day of the week', month: 'month', nodates: 'hour, day or month' }[kind];
     if (!$('sameHour').checked) return `⚠ Not right after, not the same ${what}: no period, so no sine/cosine and no cyclic model (PAR, BLEND, Holt-Winters, Theta…).`;
     if (kind === 'nodates') return `${$('sameDay').checked ? 'ℹ' : '⚠'} Not right after, same ${what}: sine/cosine of the period kept${$('sameDay').checked ? ' with the day of the year' : '; day of the year not used'}.`;
     if (kind === 'day' || kind === 'month') return `ℹ Not right after, same ${what}: sine/cosine of the ${what} kept.`;
     return $('sameDay').checked ? 'ℹ Not right after, same day and hour: all sine/cosine inputs kept (hour, day of the week, day of the year).' : '⚠ Not right after, same hour: sine/cosine of the hour kept; day of the year not used.';
   }
+  function boxcoxPreview(){
+    const a=E.parse(seriesText('learn'),'Learning series'),b=E.parse(seriesText('fore'),'Test series'),p=readT();
+    if(a.error||b.error||!a.values?.length||!b.values?.length||!a.values.concat(b.values).every(v=>Number.isFinite(v)&&v>0))throw new Error('Box-Cox needs every value > 0. No shift is added');
+    if(p.error)throw new Error(p.error);
+    return E.preparedView(a.values,b.values,{T:p.T,gap:$('gap').checked,prep:'none',boxcox:true}).boxcox;
+  }
+  const BOXCOX_METHOD='chosen by maximum likelihood (Box and Cox 1964) on the learning series only, grid −2 to 2 by 0.01';
+  function boxcoxText(fit){return `Box-Cox λ (series) = ${fit.boxcoxLambda}, ${BOXCOX_METHOD}. λ = 1 would be a shift by −1 with no change of shape; λ = 0 is the logarithm.${fit.note?' '+fit.note:''}`;}
+  function syncBoxcox(){
+    if(!$('boxcox'))return false;
+    const a=E.parse(seriesText('learn'),'x'),b=E.parse(seriesText('fore'),'x'),ok=!a.error&&!b.error&&a.values?.length&&b.values?.length&&a.values.concat(b.values).every(v=>Number.isFinite(v)&&v>0);
+    $('boxcox').disabled=!ok;$('boxcoxLabel').title=ok?'Apply canonical Box-Cox to raw values before centring, scaling or profile removal. Its power λ is chosen by maximum likelihood (Box and Cox 1964) on the learning series only, grid −2 to 2 by 0.01.':'Box-Cox needs every value > 0';
+    const wasOn=$('boxcox').checked;if(!ok)$('boxcox').checked=false;
+    let text=!ok?(wasOn?'Box-Cox switched off. ':'')+'Box-Cox needs every value > 0. No shift is added.':'';
+    if(ok&&$('boxcox').checked)try{const fit=boxcoxPreview();text=boxcoxText(fit);if(Number.isFinite(savedBoxcoxLambda)&&savedBoxcoxLambda!==fit.boxcoxLambda)text+=` Saved power ${savedBoxcoxLambda} was re-estimated; it is not imposed.`;}catch(e){text=e.message.replace(/\.?$/,".");}
+    $('boxcoxInfo').textContent=text;return !!ok;
+  }
+  $('boxcox').addEventListener('change',()=>{savedBoxcoxLambda=null;syncBoxcox();drawDataViz();});
+  for(const id of ['T','gap'])$(id).addEventListener('change',()=>{syncBoxcox();drawDataViz();});
+
   // Data distributions panel (collapsed by default): drawn from the pasted series, before any model is run
   let dvTimer = 0;
   function drawDataViz() {
@@ -314,7 +335,8 @@
         const L = analyse('learn'), F = analyse('fore');
         if (!L || !F || !L.v.length || !F.v.length) throw new Error('paste both series first');
         const P = readT(); if (P.error) throw new Error(P.error);
-        const V = E.preparedView(Array.from(L.v), Array.from(F.v), { prep: radio('prep'), T: P.T, gap: $('gap').checked });
+        const V = E.preparedView(Array.from(L.v), Array.from(F.v), { prep: radio('prep'), T: P.T, gap: $('gap').checked, boxcox: $('boxcox').checked });
+        $('dv-boxcox').textContent=V.boxcox?boxcoxText(V.boxcox):'';
         // solar series: the night zeros of the RAW series are left out, also after centring or profile removal
         const solar = $('solar').checked, day = (p, r) => solar ? p.filter((_, j) => r[j] > 0) : p;
         PLOT.data(cv, day(V.train, V.rawTrain), day(V.test, V.rawTest), false, solar, radio('prep'));
@@ -322,6 +344,7 @@
     }, 250);
   }
   function qc(id) {
+    syncBoxcox();
     drawDataViz();
     const box = $('qc-' + id), A = analyse(id);
     box.textContent = '';
@@ -346,7 +369,7 @@
     const L = splitDates($('learn').value), F = $('fore').value.trim() ? splitDates($('fore').value) : null;
     if (!L || L.invalid.length || L.multi.length || L.blank.length || F && (F.invalid.length || F.multi.length || F.blank.length)) return fail('Fill the gaps: first correct the dates marked ✗ in the data check.');
     const dates = F ? [...L.dates, ...F.dates] : L.dates;
-    const vl = E.parse(L.text, 'Learning series'), vf = F ? E.parse(F.text, 'Series to forecast') : { values: [] };
+    const vl = E.parse(L.text, 'Learning series'), vf = F ? E.parse(F.text, 'Test series') : { values: [] };
     if (vl.error || vf.error) return fail('Fill the gaps: ' + (vl.error || vf.error));
     const y = [...vl.values, ...vf.values];
     if (y.length !== dates.length) return fail('Fill the gaps: every date needs one value first.');
@@ -381,7 +404,9 @@
     $('annualL').classList.toggle('off', !ok); if (!ok) $('annual').checked = false;
     const noWeek = $('gap').checked && !($('sameDay').checked && $('sameHour').checked); // not right after: the week only when both questions are ticked (Cyril 2026-11-25)
     $('weeklyL').classList.toggle('gapoff', noWeek); if (noWeek) $('weekly').checked = false; // taken later: no day of the week or of the year across the gap (Cyril, 2026-11-25)
-    $('annualWhy').textContent = ok ? '' : gap ? '(not right after: needs the same day and the same hour)' : need ? `(needs one year of learning data: ${need.toLocaleString('en')} values)` : '(needs one period = one day: 24, 48 or 96 steps)';
+    const active = ok && $('annual').checked;
+    $('annualL').classList.toggle('annual-active', active);
+    $('annualWhy').textContent = ok ? (active ? '(on: day-of-year sine and cosine)' : '') : gap ? '(not right after: needs the same day and the same hour)' : need ? `(needs one year of learning data: ${need.toLocaleString('en')} values)` : '(needs one period = one day: 24, 48 or 96 steps)';
   }
   // typed or pasted data are no longer the example: its description goes (Cyril, 2026-11-25)
   $('learn').addEventListener('input', e => { if (e.isTrusted) $('exlabel').textContent = ''; maxLearn = 10000; filledNote = ''; count('learn', 'nlearn'); syncGap(); });
@@ -485,7 +510,7 @@
   $('weekly').addEventListener('change', syncPeriod); $('annual').addEventListener('change', syncPeriod);
   $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; syncPeriod(); syncGap(); });
 
-  const EXAMPLES = { ghi: ['example-ghi.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.7.0', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.7.0', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
+  const EXAMPLES = { ghi: ['example-ghi.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.7.1', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
   const markSun = () => { const sun = $('solar').checked && $('solNight').value === 'sun'; for (const id of ['solLat', 'solLon', 'solStart']) $(id).classList.toggle('need', sun && !$(id).value.trim()); };
   const syncSolar = () => { markSun(); $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
   $('dataViz').addEventListener('toggle', drawDataViz); $('solar').addEventListener('change', drawDataViz); document.querySelectorAll('input[name=prep]').forEach(r => r.addEventListener('change', drawDataViz)); $('T').addEventListener('input', drawDataViz); $('T').addEventListener('change', drawDataViz); $('gap').addEventListener('change', drawDataViz);
@@ -500,12 +525,21 @@
     }
     syncSolar();
   }
+  function annualExample(x, solar) {
+    const T = +x.T, start = Date.parse(solar && solar.start), step = 86400000 / T;
+    if (!(T >= 24 && 1440 % T === 0 && Number.isFinite(start))) throw new Error('The annual example needs a daily period and a valid UTC start time.');
+    if (x.learn.length < 365 * T) throw new Error('The annual example needs at least one year of learning data.');
+    const dates = (values, offset) => values.map((_, i) => new Date(start + (offset + i) * step).toISOString());
+    return { ...x, annual: true, dates: { learn: dates(x.learn, 0), forecast: dates(x.forecast, x.learn.length) },
+      label: x.label + ' Dates are UTC. Annual cycle is on for AR, kNN and ELM.' };
+  }
   function loadExample(then, key) {
-    const [file, get, sol] = EXAMPLES[key || $('exsel').value] || EXAMPLES.ghi;
+    const requested = key || $('exsel').value, annualPreset = requested === 'ghi-annual';
+    const [file, get, sol] = EXAMPLES[annualPreset ? 'ghi' : requested] || EXAMPLES.ghi;
     const load = () => {
-      const x = get();
+      const x = annualPreset ? annualExample(get(), sol) : get();
       filledNote = ''; $('gap').checked = false; if (gapT !== null) { $('T').disabled = false; gapT = null; } // an example follows its learning series: no leftover "not right after"
-      const dl = (v, d) => d ? v.map((y, i) => d[i] + ';' + y) : v; $('learn').value = dl(x.learn, x.dates && x.dates.learn).join('\n'); $('fore').value = dl(x.forecast, x.dates && x.dates.forecast).join('\n'); $('T').value = x.T; $('weekly').checked = !!x.weekly; $('annual').checked = !!x.annual; syncPeriod(); // the example's cycles before the hint is written
+      const dl = (v, d) => d ? v.map((y, i) => d[i] + ';' + y) : v; $('learn').value = dl(x.learn, x.dates && x.dates.learn).join('\n'); $('fore').value = dl(x.forecast, x.dates && x.dates.forecast).join('\n'); $('T').value = x.T; $('weekly').checked = !!x.weekly; count('learn', 'nlearn'); count('fore', 'nfore'); $('annual').checked = !!x.annual; syncPeriod(); // the example's cycles before the hint is written
       setSolar(sol); $('exlabel').textContent = x.label; count('learn', 'nlearn'); count('fore', 'nfore'); syncGap(); then && then();
     };
     if (get()) return load();
@@ -525,22 +559,22 @@
     if (lon === '' || !(Math.abs(+lon) <= 180)) return { error: 'Sun position: give the longitude of the site, in degrees between -180 and 180 (east positive).', field: 'solLon' };
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(start) || !isFinite(Date.parse(start))) return { error: 'Sun position: give the time of the first learning value with its time zone, for instance 2021-02-25T14:35Z (UTC) or 2021-02-26T00:05+09:30.', field: 'solStart' };
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/, startTest = $('solStartTest').value.trim();
-    if ($('gap').checked && (!iso.test(startTest) || !isFinite(Date.parse(startTest)))) return { error: `Sun position: the series to forecast does not follow the learning series, so give the time of its first value too, in UTC (for instance ${isFinite(Date.parse(start)) ? new Date(new Date(Date.parse(start)).setUTCFullYear(new Date(Date.parse(start)).getUTCFullYear() + 1)).toISOString().slice(0, 16) + 'Z' : '2024-09-01T00:00Z'}, one year after the first learning value).`, field: 'solStartTest' };
+    if ($('gap').checked && (!iso.test(startTest) || !isFinite(Date.parse(startTest)))) return { error: `Sun position: the test series does not follow the learning series, so give the time of its first value too, in UTC (for instance ${isFinite(Date.parse(start)) ? new Date(new Date(Date.parse(start)).setUTCFullYear(new Date(Date.parse(start)).getUTCFullYear() + 1)).toISOString().slice(0, 16) + 'Z' : '2024-09-01T00:00Z'}, one year after the first learning value).`, field: 'solStartTest' };
     return Object.assign(o, { lat: +lat, lon: +lon, start, stamp: $('solStamp').value }, $('gap').checked ? { startTest } : {});
   }
   function readJob() {
     $('err').classList.remove('on');
-    for (const [id, name] of [['learn', 'Learning series'], ['fore', 'Series to forecast']]) { const A = analyse(id), k = A && A.checks.find(c => !c[0]); if (k) { qc(id); return fail(`${name}: ${k[2]} (see the data check under the box).`); } }
+    for (const [id, name] of [['learn', 'Learning series'], ['fore', 'Test series']]) { const A = analyse(id), k = A && A.checks.find(c => !c[0]); if (k) { qc(id); return fail(`${name}: ${k[2]} (see the data check under the box).`); } }
     const L = E.parse(seriesText('learn'), 'Learning series', maxLearn); if (L.error) return fail(L.error);
     if (L.values.length > 10000) $('status').textContent = `Long learning series (${L.values.length.toLocaleString('en')} values): the search can take several minutes.`;
-    const F = E.parse(seriesText('fore'), 'Series to forecast', maxLearn); if (F.error) return fail(F.error);
+    const F = E.parse(seriesText('fore'), 'Test series', maxLearn); if (F.error) return fail(F.error);
     const P = readT(); if (P.error) return fail(P.error);
     const T = P.T, h = Number($('horizon').value);
     if (!Number.isInteger(h) || h < 1 || h > 100) return fail(`Horizon: "${$('horizon').value}" is not a whole number of lags between 1 and 100.`);
     const lbOpts = E.inputOptions(T), lbMax = Math.max(...lbOpts);
     const need = 5 * (Math.max(lbMax, 48) + h + T) + 100;
     if (L.values.length < need) return fail(`Learning series: ${L.values.length.toLocaleString('en')} values; at least ${need.toLocaleString('en')} are needed here (inputs up to ${lbMax} lags, horizon ${h}${T ? `, period ${T}` : ''}, 5 cross-validation blocks). Paste a longer series, or lower the horizon.`);
-    if (F.values.length < h + 1) return fail(`Series to forecast: ${F.values.length} values; at least ${h + 1} are needed to score horizon ${h}.`);
+    if (F.values.length < h + 1) return fail(`Test series: ${F.values.length} values; at least ${h + 1} are needed to score horizon ${h}.`);
     if (L.values.every(v => v === L.values[0])) return fail('Learning series: all values are equal; there is nothing to forecast.');
     if (!$('asym').checked) { const c = +$('cov').value; if (!(c >= 10 && c <= 99)) return fail('Nominal coverage: enter a value between 10 and 99 %.'); }
     const qlo = +$('qlo').value / 100, qhi = +$('qhi').value / 100;
@@ -558,7 +592,7 @@
         opt: { inputs: $('optIn').checked, neurons: $('optNh').checked, ridge: $('optLam').checked, smooth: $('optSm').checked },
         nhOpts: [10, 50, 100, 500], ncand: 5, ncandFixed: 5, // every ELM keeps the best of 5 random hidden layers, for each input size tried when searched (Cyril, 2026-11-26: 30 made runs 6 to 30 times longer)
         lbFixed: lbOpts[+$('lbFix').value], nhFixed: +$('nhFix').value, lamFixed: +$('lamFix').value,
-        act: $('act').value, qlo, qhi, bandKind: $('bandKind').value, bandAsym: $('asym').checked, bandPhase: $('bandPhase').checked, norm: radio('norm'), prep: radio('prep'), clip: $('clip').checked, solar: sol, seed: 42, folds: 5 },
+        act: $('act').value, qlo, qhi, bandKind: $('bandKind').value, bandAsym: $('asym').checked, bandPhase: $('bandPhase').checked, norm: radio('norm'), prep: radio('prep'), boxcox: $('boxcox').checked, clip: $('clip').checked, solar: sol, seed: 42, folds: 5 },
     };
   }
 
@@ -579,7 +613,7 @@
     job = nj; result = null; ran = API.snapshot(); $('results').classList.add('hidden'); $('kpis').innerHTML = ''; $('err').classList.remove('on'); // nothing from the previous run stays on screen
     $('go').disabled = true; $('stop').disabled = false; $('barfill').style.width = '0';
     $('status').textContent = 'Starting…'; t0 = performance.now();
-    try { worker = new Worker('worker.js?v=1.7.0'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
+    try { worker = new Worker('worker.js?v=1.7.1'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'progress') { $('barfill').style.width = (100 * m.f).toFixed(1) + '%'; $('status').textContent = `${Math.round(100 * m.f)} % · ${m.text}`; }
@@ -624,19 +658,9 @@
   }
   // result of the optimisation: what cross-validation kept (searched) and what was fixed, with the validation RMSE
   const SEARCHED = { inputs: 'inputs', neurons: 'neurons', ridge: 'ridge', 'ridge λ (GCV)': 'none' }; // GCV is not a CV search: no CV badge, the label says GCV
+  // Keep the 1.7.0 JSON/CSV diagnostic fields for compatibility.
   const diagnosticCache=new WeakMap();
   function plotTests(h){if(!diagnosticCache.has(h))diagnosticCache.set(h,FrugalCastDiagnostics.diagnostics(h,Object.keys(h.models)));return diagnosticCache.get(h);}
-  function diagnosticLine(kind,h,ids){
-    if(!['sc','pit','hist'].includes(kind))return '';
-    const stats=plotTests(h),num=v=>v===null||!Number.isFinite(v)?'unavailable':Math.abs(v)<.0001&&v!==0?v.toExponential(2):String(+v.toPrecision(4));
-    const short=id=>({'ar':'AR','complexar':'Complex AR','elm':'ELM ridge','elmhuber':'ELM Huber','arma':'ARMA','par':'PAR'}[id]||E.MODELS[id].name.replace(/,.*$/,''));
-    const values=ids.map(id=>{const d=stats.byModel[id];let label,bold=false;
-      if(kind==='sc'){label='r² '+num(d.r2)+(id===stats.bestByR2?' · best':'');bold=d.williams.p!==null&&d.williams.p<.05;}
-      else {const test=kind==='pit'?d.pit:d.jarqueBera;label=test.p===0?'p &lt; 1e-300':'p '+num(test.p);bold=test.p!==null&&(kind==='pit'?test.p<.05:test.p>=.05);}
-      return `<span style="display:block;color:${col(id)}">${short(id)}: ${bold?'<b>'+label+'</b>':label}</span>`;
-    }).join('');
-    return `<div class="diagnostic-test" style="position:absolute;right:18px;top:30px;background:rgba(255,255,255,.92);padding:5px 8px;border-radius:4px;font-size:11px;line-height:1.45;pointer-events:none">${values}</div>`;
-  }
   function inputDetails(id, m) {
     const c=m.chosen||{},info=m.finalInputs||null,cfg=job.cfg,requested=cfg.inputSelection?.method||'none';
     const lags=Array.isArray(c.lags)?c.lags:info?.lags||null;
@@ -706,7 +730,7 @@
     const att = ids.filter(id => { const a = h.models[id].finalInputs?.attention; return a && a.bLabel !== 'off'; }).map(name);
     const red = sel.method === 'attention' ? `attention (lag weighting) ${!att.length ? 'used by none of these models' : att.length === ids.length ? 'for all ' + ids.length + ' models' : 'for ' + att.join(' · ')}` : sel.method && sel.method !== 'none' ? `${esc(sel.method.toUpperCase())} keeps ${sel.keep} % of the inputs` : 'no reduction or attention';
     const ns = ids.map(id => [id, h.models[id].score.niceS]).filter(([, v]) => Number.isFinite(v)).sort((x, y) => x[1] - y[1]), beat = ns.filter(([, v]) => v < 1).length;
-    return `${prep}. Inputs: ${size}${clocks.length ? ' + sine/cosine of the ' + clocks.join(', ') : ''}; ${red}. ` +
+    return `${result.prep?.boxcox?'Box-Cox λ (series) = '+result.prep.boxcox.boxcoxLambda+' ('+BOXCOX_METHOD+'), applied before preparation. ':''}${prep}. Inputs: ${size}${clocks.length ? ' + sine/cosine of the ' + clocks.join(', ') : ''}; ${red}. ` +
       (ns.length ? `${beat} of ${ns.length} models beat persistence (NICE<sup>Σ</sup> below 1); best: ${name(ns[0][0])} (${ns[0][1].toFixed(3)}). ` : '') +
       'The settings chosen for each model are in its card below.';
   }
@@ -755,6 +779,7 @@
     if ($('wilBox').open) wilTable();
     const anyPoor = M.some(r => C.some(c => /^nice/.test(c[0]) && r[1][c[0]] > 1));
     $('chosen').innerHTML = `${anyPoor ? '<b class="poor">* NICE > 1: worse than persistence.</b> The model does worse than persistence (repeating the last value) on these targets. ' : ''}${job.cfg.norm === 'none' ? 'Errors shown in the units of the series.' : 'Normalized errors are fractions. See the notes for any change to the requested scale.'} ${Math.round(100 * target)} % ${job.cfg.bandKind === 'gaussian' ? 'Gaussian' : job.cfg.bandAsym ? 'asymmetric conformal-style' : 'symmetric conformal-style'} intervals. Best value in bold. Hover a column name for its definition.<br><b>This run</b> — ${runSummary(h)}`;
+    $('biasNotesTable').innerHTML = biasNotes(h,live(h));
   }
 
   // ---------- Wilcoxon signed-rank test, pair by pair, on demand (Cyril, 2026-11-25) ----------
@@ -764,7 +789,7 @@
     const err = id => idx.map(i => h.y[i] - h.models[id].pred[i]), name = id => E.MODELS[id].name, esc = t => String(t).replace(/</g, '&lt;');
     if (ids.length < 2) { $('wil').innerHTML = '<p class="note">Tick at least two models.</p>'; return; }
     const E_ = Object.fromEntries(ids.map(id => [id, err(id)])), pairs = ids.length * (ids.length - 1) / 2;
-    const fp = p => !Number.isFinite(p) ? '–' : p < 0.001 ? '&lt; 0.001' : p.toFixed(3);
+    const fp = p => !Number.isFinite(p) ? '–' : p < 1e-4 ? '&lt; 10<sup>−4</sup>' : p.toFixed(4);
     let rows = '';
     for (const a of ids) {
       rows += `<tr><th scope="row">${esc(name(a))}</th>`;
@@ -797,14 +822,22 @@
     const g = cv.getContext('2d'); g.scale(r, r); g.font = '12px system-ui,Segoe UI,sans-serif'; g.lineJoin = 'round'; return [g, w, hgt];
   }
   const tick = v => { const a = Math.abs(v); return a >= 1000 ? Math.round(v).toLocaleString('en') : a >= 10 ? v.toFixed(0) : a >= 1 ? v.toFixed(1) : v.toFixed(2); };
-  function yAxis(g, x0, y0, w, hh, lo, hi, n) {
+  function yAxis(g, x0, y0, w, hh, lo, hi, n, f) {
     g.lineWidth = 1; g.textAlign = 'right'; g.textBaseline = 'middle';
-    for (let i = 0; i <= n; i++) { const v = lo + (hi - lo) * i / n, y = Math.round(y0 + hh - hh * i / n) + .5; g.strokeStyle = GRID; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + w, y); g.stroke(); g.fillStyle = MUTED; g.fillText(tick(v), x0 - 6, y); }
+    for (const v of self.FrugalCastPlotDiagnostics.niceTicks(lo,hi,n)) {
+      const y=Math.round(y0+hh-hh*(v-lo)/(hi-lo))+.5;
+      g.strokeStyle=GRID;g.beginPath();g.moveTo(x0,y);g.lineTo(x0+w,y);g.stroke();
+      g.fillStyle=MUTED;g.fillText(f?f(v):self.FrugalCastPlotDiagnostics.tickLabel(v),x0-6,y);
+    }
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   }
   function xAxis(g, x0, y0, w, lo, hi, n, f) {
     g.textAlign = 'center'; g.fillStyle = MUTED;
-    for (let i = 0; i <= n; i++) { const v = lo + (hi - lo) * i / n, x = Math.round(x0 + w * i / n) + .5; g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, 8); g.lineTo(x, y0); g.stroke(); g.fillText(f ? f(v) : tick(v), x, y0 + 16); }
+    for (const v of self.FrugalCastPlotDiagnostics.niceTicks(lo,hi,n)) {
+      const x=Math.round(x0+w*(v-lo)/(hi-lo))+.5;
+      g.strokeStyle=GRID;g.beginPath();g.moveTo(x,8);g.lineTo(x,y0);g.stroke();
+      g.fillText(f?f(v):self.FrugalCastPlotDiagnostics.tickLabel(v),x,y0+16);
+    }
     g.textAlign = 'left';
   }
   function path(g, a, b, X, Yf, c, lw, dash) { g.strokeStyle = c; g.lineWidth = lw; g.setLineDash(dash || []); g.beginPath(); for (let i = a; i < b; i++) i === a ? g.moveTo(X(i), Yf(i)) : g.lineTo(X(i), Yf(i)); g.stroke(); g.setLineDash([]); g.lineWidth = 1; }
@@ -813,7 +846,7 @@
   const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
   const pad = (lo, hi) => { const p = (hi - lo) * 0.06 || 1; return [lo - p, hi + p]; };
   // night rule: the engine sets the forecast and both limits to 0 there, and every centile too (point mass at 0)
-  const cen = (m, i, k) => { if (m.pred[i] === 0 && m.lo[i] === 0 && m.hi[i] === 0) return 0; const sc = m.sc ? m.sc[i] : 1, v = m.pred[i] + (sc === 0 ? 0 : (m.cph ? m.cent[m.cph[i]] : m.cent)[k] * sc); return m.low0 && v < 0 ? 0 : v; };
+  const cen = (m, i, k) => { if(m.boxcox){const sc=m.sc?m.sc[i]:1,offset=(m.cph?m.cent[m.cph[i]]:m.cent)[k],z=m.boxcox.forecast[i]+(sc===0?0:offset*sc),v=E.boxcox.inverse(z,m.boxcox.boxcoxLambda);return m.low0&&v<0?0:v;} if (m.pred[i] === 0 && m.lo[i] === 0 && m.hi[i] === 0) return 0; const sc = m.sc ? m.sc[i] : 1, v = m.pred[i] + (sc === 0 ? 0 : (m.cph ? m.cent[m.cph[i]] : m.cent)[k] * sc); return m.low0 && v < 0 ? 0 : v; };
   function title(g, x, y, txt, c) { g.font = '600 13px system-ui,Segoe UI,sans-serif'; g.fillStyle = c; g.fillText(txt, x, y); g.font = '12px system-ui,Segoe UI,sans-serif'; }
 
   function drawSeries() {
@@ -855,22 +888,81 @@
     g.fill(); g.stroke(); g.lineWidth = 1;
   }
 
+  const PDIAG = self.FrugalCastPlotDiagnostics, plotSummaryCache = new WeakMap();
+  const plotEsc = t => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const plotNumber = v => !Number.isFinite(v) ? 'unavailable' : v!==0&&(Math.abs(v)>=1e5||Math.abs(v)<.001) ? v.toExponential(2) : String(+v.toPrecision(3));
+  const plotNames = {fan:'Forecast intervals',rel:'Reliability',pit:'PIT histogram',qq:'Normal QQ plot',sc:'Forecast against observed',hist:'Error density',violin:'Error comparison'};
+  const plotCriteria = {fan:'CRPS',rel:'mean calibration gap',pit:'mean gap from a flat histogram',qq:'mean tail gap',sc:'nRMSE',hist:'|nMBE|',violin:'nMAE'};
+  function plotBundle(h,ids){
+    let map=plotSummaryCache.get(h);if(!map){map=new Map();plotSummaryCache.set(h,map);}
+    const key=ids.join('|');if(!map.has(key))map.set(key,{density:PDIAG.errorDistributions(h,ids,self.FrugalCastData),absDensity:PDIAG.errorDistributions(h,ids,self.FrugalCastData,true),paired:PDIAG.paired(h,ids,E)});
+    return map.get(key);
+  }
+  function biasNotes(h,ids){
+    const a=PDIAG.bias(h,ids,job.cfg);if(!a.length)return '';
+    return '<div class="bias-notes">'+a.map(r=>`<p><b>${plotEsc(E.MODELS[r.id].name)}</b>: errors are biased (nMBE = ${plotNumber(r.nmbe)}).${r.suggest?' This model has no constant term: try Center it in Before modelling and compare the scores.':''}</p>`).join('')+'<small>Bias flag: |nMBE| &gt; 0.05, using the same normalisation as nRMSE.</small></div>';
+  }
+  function bestBand(kind,h,ids){
+    const r=PDIAG.ranking(h,ids,kind),names=r.ids.map(id=>E.MODELS[id].name).join(' / '),c=r.ids.length?col(r.ids[0]):MUTED;
+    return `<div class="plot-best" style="--best-color:${c}"><span>Best: ${r.ids.length?plotEsc(names):'unavailable'}</span><small>${plotEsc(plotCriteria[kind])}: ${plotNumber(r.value)}${r.ids.length>1?' (tie)':''}</small></div>`;
+  }
+  const plotModelLabel=id=>PDIAG.shortName(id);
+  function plotLegend(ids){return '<div class="plot-legend">'+ids.map(id=>`<span><i style="background:${col(id)}"></i>${job.models.indexOf(id)+1}. ${plotEsc(E.MODELS[id].name)}</span>`).join('')+'</div>';}
+  // 1.7.1 (Cyril, 2026-12-04): show the three existing tests of diagnostic-tests.js under their plots (name, statistic, p, rule at 5%).
+  const plotP=p=>!Number.isFinite(p)?'unavailable':p<1e-4?'&lt; 10<sup>−4</sup>':p.toFixed(4);
+  function testTable(kind,h,ids){
+    const T=plotTests(h),fmtP=plotP,f=v=>Number.isFinite(v)?plotNumber(v):'–';
+    // Scatter (Cyril, 2026-12-04): Student t test of r ≠ 0 (same test as r² ≠ 0) for each model, t = r √(n−2) / √(1−r²), n − 2 degrees of freedom.
+    const DX=FrugalCastDiagnostics,student=r=>{const n=T.scoredTargets,df=n-2;if(!Number.isFinite(r)||df<1)return {t:null,p:null};if(Math.abs(r)>=1)return {t:Infinity,p:0};const t=r*Math.sqrt(df/(1-r*r));return {t,p:DX.betaI(df/(df+t*t),df/2,.5)};};
+    const head={pit:'Pearson χ² test (9 df): is the histogram flat?',qq:'Jarque–Bera test: are these errors normal?',sc:'Student t test: is r (Pearson) significantly different from 0?'}[kind];
+    const cols={pit:['χ²','p','Flat?'],qq:['JB','p','Normal?'],sc:['r (Pearson)','p','Significant?']}[kind];
+    const rows=ids.map(id=>{const b=T.byModel[id]||{},name=plotEsc(plotModelLabel(id));
+      if(kind==='pit'){const t=b.pit||{};return [name,f(t.statistic),fmtP(t.p),!Number.isFinite(t.p)?'unavailable':t.p<.05?'<b>no</b>':'yes'];}
+      if(kind==='qq'){const t=b.jarqueBera||{};return [name,f(t.statistic),fmtP(t.p),!Number.isFinite(t.p)?(t.reason||'unavailable'):t.p<.05?'<b>no</b>':'yes'];}
+      const st=student(b.r);return [name,(Number.isFinite(b.r)?b.r.toFixed(3):'–'),fmtP(st.p),!Number.isFinite(st.p)?'unavailable':st.p<.05?'<b>yes</b>':'no'];
+    });
+    return `<div class="wilcoxon-verdict"><b>${head}</b><table><thead><tr><th>Model</th>${cols.map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${rows.map(r=>'<tr><th scope="row">'+r[0]+'</th>'+r.slice(1).map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div><p class="plot-note">${T.scoredTargets.toLocaleString('en')} targets. p &lt; 0.05: significant at 5 %.</p>`;
+  }
+  function diagnosticDetails(kind,h,ids){
+    if(kind==='rel')return '<p class="plot-note">'+ids.map(id=>{const v=PDIAG.metric(h,id,'rel');return `${plotEsc(E.MODELS[id].name)}: ${plotNumber(v)} <b>${v===null?'unavailable':v<=.05+1e-12?'OK':'check'}</b>`;}).join('<br>')+'</p><p class="plot-note">Mean gap to the diagonal. OK if 0.05 or less.</p>';
+    if(kind==='qq')return '<p class="plot-note">Tail gap: mean gap to the diagonal where |normal quantile| ≥ 1.5. Normal errors matter only for Gaussian bands.</p>'+testTable('qq',h,ids);
+    if(kind==='pit')return ''+testTable('pit',h,ids);
+    if(kind==='sc')return testTable('sc',h,ids);
+    if(kind==='hist'||kind==='violin'){
+      const bundle=plotBundle(h,ids),density=bundle.density;
+      let note='';
+      if(kind==='hist')return note+'<p class="plot-note">Solid line: 0. Dashed lines: mean error of each model.</p><p class="plot-note">'+ids.map(id=>{const v=h.models[id].score?.nmbe;return `${plotEsc(E.MODELS[id].name)}: nMBE = ${Number.isFinite(v)?plotNumber(v):'unavailable'}`;}).join('<br>')+'<br>Positive: forecasts too high on average. Negative: too low.</p>'+biasNotes(h,ids);
+      const verdict=bundle.paired;
+      const slot=id=>job.models.indexOf(id)+1;
+      if(verdict.pairs.length)note+='<div class="wilcoxon-verdict"><b>Wilcoxon test: which model has smaller errors?</b><table><thead><tr><th>Pair</th><th>Smaller errors</th><th>p</th></tr></thead><tbody>'+verdict.pairs.map(r=>{
+        const pair=plotEsc(E.MODELS[r.a].name)+' / '+plotEsc(E.MODELS[r.b].name),p=plotP(r.p);
+        const outcome=!Number.isFinite(r.p)?(r.n===0?'identical errors':'unavailable'):r.significant&&r.better?'<b>'+plotEsc(plotModelLabel(r.better))+'</b>':'no significant difference';
+        return `<tr><th scope="row" title="${pair}">${plotEsc(plotModelLabel(r.a))} / ${plotEsc(plotModelLabel(r.b))}</th><td>${outcome}</td><td>${p}</td></tr>`;
+      }).join('')+'</tbody></table></div>';
+      if(!verdict.pairs.length)note+='<p class="plot-note">Show at least two models for a paired comparison.</p>';
+      return note+`<p class="plot-note">${verdict.targets.toLocaleString('en')} targets, ${h.h===1?'one every step':'one every '+h.h+' steps'}, same targets for both models. p &lt; 0.05: significant difference, the named model has smaller absolute errors. p ≥ 0.05: no significant difference.</p>`;
+    }
+    return '';
+  }
   function drawDx() {
-    if (!result) return;
-    const sel = [...document.querySelectorAll('.dx:checked')].map(c => c.value), h = H(), ms = shown(h);
-    $('dx').innerHTML = sel.map(k => `<figure class="${k === 'fan' || k === 'data' ? 'wide' : ''}"><div style="position:relative"><canvas id="dx-${k}"></canvas>${diagnosticLine(k,h,ms)}</div><figcaption>${CAP[k]}</figcaption></figure>`).join('');
-    if(sel.some(k=>['sc','pit','hist'].includes(k)))$('dx').insertAdjacentHTML('beforeend','<p class="hint wide">p-values are indicative: errors are autocorrelated.</p>');
-    for (const k of sel) PLOT[k]($('dx-' + k), h, ms);
+    if(!result)return;
+    const selected=[...document.querySelectorAll('.dx:checked')].map(c=>c.value),h=H(),ids=shown(h);
+    const card=k=>`<figure class="diagnostic-card" data-diagnostic="${k}"><h4>${plotNames[k]}</h4>${bestBand(k,h,ids)}${k==='fan'?'':plotLegend(ids)}<canvas id="dx-${k}"></canvas><figcaption>${CAP[k]}</figcaption>${diagnosticDetails(k,h,ids)}</figure>`;
+    const keys=['rel','pit','qq','sc','hist','violin'].filter(k=>selected.includes(k));
+    $('dx').innerHTML=(selected.includes('fan')?'<div class="fan-plots">'+card('fan')+'</div>':'')+'<div class="diagnostic-grid">'+keys.map(card).join('')+'</div>';
+    for(const k of selected)if(PLOT[k])PLOT[k]($('dx-'+k),h,ids);
   }
   const CAP = {
-    data: 'Distribution of the learning values (blue) and of the values to forecast (pink), smoothed by a Gaussian kernel (Silverman bandwidth). Skewness 0 = symmetric; kurtosis 3 = tails of a normal law. When the two curves differ, the test period does not look like the learning period, and scores may not carry over to other periods.',
-    fan: 'Dots are observations and the dashed line is the point forecast; darker bands cover the middle of the forecast distribution (40–60 %), lighter bands extend to 10–90 %.',
-    rel: 'For each forecast centile, the share of observations that fell below it; on the diagonal, the forecast probabilities match the observed frequencies.',
-    pit: 'If the forecast probabilities are right, every bar sits on the dashed line: each tenth of the forecast distribution receives a tenth of the observations. The p-value tests whether the bars depart from this flat line by more than chance (χ² test, 5 %). Bold: they do, so the probabilities are off: a U shape means intervals too narrow, a hump too wide, a slope a bias.',
-    qq: 'Standardized validation errors against a normal distribution. Points on the line: errors behave like a normal law. Ends bending away from the line: large errors are more frequent (or rarer) than a normal law predicts, so intervals built on that law would miss the extremes.',
-    sc: 'Each dot compares a forecast with its observation; on the diagonal the forecast is exact. r² measures how closely forecasts follow the ups and downs of the observations; r² = 1 is a perfect linear relation, not a perfect forecast (a biased or scaled forecast can reach it). The model with the highest r² in this run is the reference; each other model is compared with it. Bold: its correlation r is significantly lower (Williams test on the signed r, 5 %); not bold: no significant difference with the reference.',
-    hist: 'Errors (forecast minus observation): share of the errors in each bin; the axis spans the 0.5 % to 99.5 % quantiles of the errors. Centred on 0 and narrow is best. The p-value tests whether errors follow a normal law (Jarque–Bera, 5 %). Bold: errors are compatible with a normal law (no significant departure, which is not a proof of normality); not bold: they are skewed or have heavy tails. This is rare with many observations and is not required for a useful forecast.',
+    data: 'Learning and test values after preparation.',
+    fan: 'Dots: observations. Dashed line: forecast. Bands: 40-60 % to 10-90 %.',
+    rel: 'On the diagonal, the forecast probabilities match what was observed.',
+    pit: 'Dashed line: 0.1 per bin, the target. U shape: bands too narrow. Hump: bands too wide.',
+    qq: 'Standardised test errors (forecast − observation) against a normal law: the same errors as the Jarque–Bera test. Bent ends: tails heavier or lighter than normal.',
+    sc: 'Forecast against observation. On the diagonal, the forecast is exact.',
+    hist: 'Errors = forecast − observation. Narrow and centred on 0 is best.',
+    violin: 'Absolute errors |forecast − observation|. Dot: median. Thick bar: middle half. Lower is better.'
   };
+
   const PLOT = {
     data(cv, train, test, solar, nightOut, prep) { // never blocks the page: any problem with the series gives a short alert in the frame instead of the plot
       if (!cv) return;
@@ -885,7 +977,7 @@
       const rawA = Array.from(train), rawB = Array.from(test);
       const A = rawA.filter(keep), B = rawB.filter(keep);
       if (A.length < 2) fail(`only ${A.length} usable learning value${A.length === 1 ? '' : 's'}`);
-      if (B.length < 2) fail(`only ${B.length} usable value${B.length === 1 ? '' : 's'} to forecast`);
+      if (B.length < 2) fail(`only ${B.length} usable test value${B.length === 1 ? '' : 's'}`);
       const lost = rawA.concat(rawB).filter(v => !Number.isFinite(v)).length;
       const [g, W, Ht] = setup(cv, 320), x0 = 52, pw = W - 66, top = 74, ph = Ht - top - 28;
       // a constant series has no spread, hence no kernel density: it is drawn as a vertical line at its single value;
@@ -911,13 +1003,13 @@
         g.moveTo(x0, top + ph);
         f.forEach((v, i) => g.lineTo(x0 + pw * i / 239, top + ph - ph * v / ymax)); g.lineTo(x0 + pw, top + ph); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1;
       });
-      if (!fA || !fB) { g.fillStyle = MUTED; g.textAlign = 'center'; g.fillText(`${!fA && !fB ? 'Both series are' : (!fA ? 'Learning values are' : 'Values to forecast are')} constant: vertical line, no density`, x0 + pw / 2, top + ph / 6 - 6); g.textAlign = 'left'; }
+      if (!fA || !fB) { g.fillStyle = MUTED; g.textAlign = 'center'; g.fillText(`${!fA && !fB ? 'Both series are' : (!fA ? 'Learning values are' : 'Test values are')} constant: vertical line, no density`, x0 + pw / 2, top + ph / 6 - 6); g.textAlign = 'left'; }
       const block = (m, label, c, x, align) => {
         g.textAlign = align; g.fillStyle = c; g.font = 'bold 12px system-ui,Segoe UI,sans-serif'; g.fillText(`${label} (n = ${m.n.toLocaleString('en')})`, x, 16);
         g.font = '12px system-ui,Segoe UI,sans-serif'; g.fillStyle = INK;
         g.fillText(`mean ${num(Math.abs(m.mean) < 1e-9 * (m.sd || 1) ? 0 : m.mean)} · sd ${num(m.sd)}`, x, 34); g.fillText(`skewness ${num(m.skewness)} · kurtosis ${num(m.kurtosis)}`, x, 52); // a centred series shows mean 0, not a rounding residue
       };
-      block(D.moments(A), 'Learning', COLORS[0], x0 + 4, 'left'); block(D.moments(B), 'To forecast', COLORS[1], x0 + pw - 4, 'right');
+      block(D.moments(A), 'Learning', COLORS[0], x0 + 4, 'left'); block(D.moments(B), 'Test', COLORS[1], x0 + pw - 4, 'right');
       g.fillStyle = MUTED; g.textAlign = 'right'; const left = [nightOut ? 'night zeros' : '', lost ? `${lost.toLocaleString('en')} missing value${lost === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
       const unit = { center: 'value minus learning mean', standard: 'standardized value', profile: 'value minus mean profile' }[prep] || 'value';
       g.fillText(left ? `${unit} → (${left} left out)` : `${unit} →`, x0 + pw - 4, top + 12);
@@ -944,18 +1036,18 @@
       });
     },
     rel(cv, h, ms) { square(cv, 'forecast centile', 'observed share below', [0, 1], [0, 1], ms.map(id => [h.models[id].qq.calib, id]), true); },
-    qq(cv, h, ms) { square(cv, 'normal quantile', 'residual quantile', [-2.6, 2.6], [-4, 4], ms.map(id => [h.models[id].qq.normal, id]), false); },
-    sc(cv, h, ms) {
-      const [g, W, Ht] = setup(cv, 300), x0 = 64, pw = W - 78, ph = Ht - 36;
-      let lo = Infinity, hi = -Infinity; for (const v of h.y) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      for (const id of ms) for (const v of h.models[id].pred) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      [lo, hi] = pad(lo, hi);
-      const X = v => x0 + pw * (v - lo) / (hi - lo), Y = v => 8 + ph - ph * (v - lo) / (hi - lo);
-      yAxis(g, x0, 8, pw, ph, lo, hi, 4); xAxis(g, x0, 8 + ph, pw, lo, hi, 4);
-      const scored=h.scored||h.y.map((_,i)=>i),step=Math.max(1,Math.floor(scored.length/1500));
-      ms.forEach(id=>{g.fillStyle=rgba(col(id),.35);for(let j=0;j<scored.length;j+=step){const i=scored[j];g.fillRect(X(h.y[i])-1.5,Y(h.models[id].pred[i])-1.5,3,3);}});
-      g.strokeStyle = INK; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(lo), Y(lo)); g.lineTo(X(hi), Y(hi)); g.stroke(); g.setLineDash([]);
-      g.fillStyle = MUTED; g.textAlign = 'right'; g.fillText('observed →', x0 + pw - 4, 8 + ph - 6); g.textAlign = 'left'; g.fillText('↑ forecast', x0 + 6, 22);
+    qq(cv,h,ids){const pts=Object.fromEntries(ids.map(id=>[id,PDIAG.testQQ(h,id)]));let lo=-2.6,hi=2.6;for(const id of ids)for(const p of pts[id])if(Number.isFinite(p[1])){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1]);}square(cv,'normal quantile','error quantile',[-2.6,2.6],pad(lo,hi),ids.map(id=>[pts[id],id]),false);},
+    sc(cv,h,ids){
+      const [g,W,Ht]=setup(cv,300),x0=52,pw=W-66,ph=Ht-42,idx=h.scored||h.y.map((_,i)=>i);
+      let lo=Infinity,hi=-Infinity;
+      for(const id of ids)for(const i of idx)if(Number.isFinite(h.y[i])&&Number.isFinite(h.models[id].pred[i])){lo=Math.min(lo,h.y[i],h.models[id].pred[i]);hi=Math.max(hi,h.y[i],h.models[id].pred[i]);}
+      if(!Number.isFinite(lo)||!Number.isFinite(hi)){g.fillStyle=MUTED;g.fillText('No finite scored pairs to draw.',20,30);return;}
+      [lo,hi]=pad(lo,hi);if(!Number.isFinite(hi-lo)||!(hi>lo)){g.fillStyle=MUTED;g.fillText('The value range is too wide to draw.',18,30);return;}const X=v=>x0+pw*(v-lo)/(hi-lo),Y=v=>8+ph-ph*(v-lo)/(hi-lo);
+      yAxis(g,x0,8,pw,ph,lo,hi,4);xAxis(g,x0,8+ph,pw,lo,hi,4);
+      const step=Math.max(1,Math.floor(idx.length/1500));
+      for(const id of ids){g.fillStyle=rgba(col(id),.35);for(let j=0;j<idx.length;j+=step){const i=idx[j],p=h.models[id].pred[i];if(Number.isFinite(h.y[i])&&Number.isFinite(p))g.fillRect(X(h.y[i])-1.5,Y(p)-1.5,3,3);}}
+      g.strokeStyle=INK;g.setLineDash([4,4]);g.beginPath();g.moveTo(X(lo),Y(lo));g.lineTo(X(hi),Y(hi));g.stroke();g.setLineDash([]);
+      g.fillStyle=MUTED;g.textAlign='right';g.fillText('observed',x0+pw-4,ph+2);g.textAlign='left';g.fillText('forecast',x0+4,22);
     },
     pit(cv, h, ms) {
       const [g, W, Ht] = setup(cv, 300), x0 = 52, pw = W - 66, ph = Ht - 36, top = Math.max(0.2, ...ms.flatMap(id => h.models[id].qq.pit)) * 1.08;
@@ -964,15 +1056,34 @@
       ms.forEach((id, k) => h.models[id].qq.pit.forEach((v, i) => { g.fillStyle = rgba(col(id), .8); const hh = ph * v / top; g.fillRect(x0 + i * gw + 3 + k * bw, 8 + ph - hh, bw - 1, hh); }));
       const yf = 8 + ph - ph * 0.1 / top; g.strokeStyle = INK; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(x0, yf); g.lineTo(x0 + pw, yf); g.stroke(); g.setLineDash([]);
     },
-    hist(cv, h, ms) {
-      const [g, W, Ht] = setup(cv, 300), x0 = 52, pw = W - 66, ph = Ht - 36, nb = 40;
-      const scored=h.scored||h.y.map((_,i)=>i),errs = ms.map(id => scored.map(i => h.models[id].pred[i] - h.y[i])), all = errs.flat().sort((a, b) => a - b);
-      const lo = all[Math.floor(0.005 * all.length)] || 0, hi = all[Math.floor(0.995 * all.length)] || 1, wdt = (hi - lo) / nb || 1;
-      const H2 = errs.map(e => { const c = new Array(nb).fill(0); for (const v of e) { const k = Math.floor((v - lo) / wdt); if (k >= 0 && k < nb) c[k]++; } return c.map(x => x / e.length); });
-      const top = Math.max(0.01, ...H2.flat()) * 1.08;
-      yAxis(g, x0, 8, pw, ph, 0, top, 4); xAxis(g, x0, 8 + ph, pw, lo, hi, 4);
-      ms.forEach((id, k) => { g.strokeStyle = col(id); g.lineWidth = 2; g.beginPath(); H2[k].forEach((v, i) => { const x = x0 + pw * (i + 0.5) / nb, y = 8 + ph - ph * v / top; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.lineWidth = 1; });
-      const z = x0 + pw * (0 - lo) / (hi - lo); if (z > x0 && z < x0 + pw) { g.strokeStyle = INK; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(z, 8); g.lineTo(z, 8 + ph); g.stroke(); g.setLineDash([]); }
+    hist(cv,h,ids){
+      const [g,W,Ht]=setup(cv,300),d=plotBundle(h,ids).density,x0=52,pw=W-66,top=10,ph=Ht-66;
+      if(d.reason){g.fillStyle=MUTED;g.fillText(d.reason,18,30);return;}
+      const peak=d.peak*1.12,X=v=>x0+pw*(v-d.lo)/(d.hi-d.lo),Y=v=>top+ph-ph*v/peak;
+      yAxis(g,x0,top,pw,ph,0,peak,4,plotNumber);xAxis(g,x0,top+ph,pw,d.lo,d.hi,4,plotNumber);
+      for(const r of d.items){
+        g.strokeStyle=col(r.id);g.lineWidth=2;g.beginPath();
+        if(r.constant){g.moveTo(X(r.values[0]),Y(0));g.lineTo(X(r.values[0]),top+ph*.15);}
+        else if(r.density)r.density.forEach((v,i)=>i?g.lineTo(X(d.grid[i]),Y(v)):g.moveTo(X(d.grid[i]),Y(v)));
+        g.stroke();g.lineWidth=1;
+      }
+      g.strokeStyle=INK;g.beginPath();g.moveTo(X(0),top);g.lineTo(X(0),top+ph);g.stroke();
+      for(const r of d.items)if(Number.isFinite(r.mean)){g.strokeStyle=col(r.id);g.setLineDash([5,4]);g.beginPath();g.moveTo(X(r.mean),top);g.lineTo(X(r.mean),top+ph);g.stroke();}
+      g.setLineDash([]);g.fillStyle=MUTED;g.fillText('density',x0+5,23);g.textAlign='center';g.fillText('forecast - observed',x0+pw/2,Ht-6);g.textAlign='left';
+    },
+    violin(cv,h,ids){
+      const [g,W,Ht]=setup(cv,300),d=plotBundle(h,ids).absDensity,x0=52,pw=W-66,top=10,ph=Ht-62;
+      if(d.reason||!ids.length){g.fillStyle=MUTED;g.fillText(d.reason||'Show at least one model.',18,30);return;}
+      const slot=pw/ids.length,Y=v=>top+ph-ph*(v-d.lo)/(d.hi-d.lo);
+      yAxis(g,x0,top,pw,ph,d.lo,d.hi,4);g.strokeStyle=INK;g.lineWidth=1;g.beginPath();g.moveTo(x0,Y(0));g.lineTo(x0+pw,Y(0));g.stroke();
+      const q=(a,p)=>{const j=(a.length-1)*p,i=Math.floor(j);return a[i]+(a[Math.ceil(j)]-a[i])*(j-i);};
+      d.items.forEach((r,k)=>{
+        const x=x0+slot*(k+.5),c=col(r.id),half=.36*slot;
+        if(r.density){g.fillStyle=rgba(c,.18);g.strokeStyle=c;g.beginPath();r.density.forEach((v,i)=>{const xx=x-half*v/d.peak,yy=Y(d.grid[i]);i?g.lineTo(xx,yy):g.moveTo(xx,yy);});for(let i=r.density.length-1;i>=0;i--)g.lineTo(x+half*r.density[i]/d.peak,Y(d.grid[i]));g.closePath();g.fill();g.stroke();}
+        if(r.n){g.strokeStyle=c;g.lineWidth=5;g.beginPath();g.moveTo(x,Y(q(r.sorted,.25)));g.lineTo(x,Y(q(r.sorted,.75)));g.stroke();g.lineWidth=1;g.fillStyle=c;g.beginPath();g.arc(x,Y(q(r.sorted,.5)),3.7,0,7);g.fill();}
+        g.fillStyle=MUTED;g.textAlign='center';const words=plotModelLabel(r.id).split(' '),lines=[''];for(const word of words){const line=lines[lines.length-1],next=line?line+' '+word:word;if(line&&g.measureText(next).width>slot-6)lines.push(word);else lines[lines.length-1]=next;}lines.forEach((line,i)=>g.fillText(line,x,top+ph+17+13*i,slot-4));g.textAlign='left';
+      });
+      g.fillStyle=MUTED;g.fillText('|forecast − observed|',x0+5,23);
     },
   };
   function square(cv, xl, yl, xr, yr, sets, markers) {
@@ -1049,7 +1160,7 @@
   // ---------- jobs from outside (API.md): #job= link, .json file (opened or dropped). ?job=<url> and postMessage removed (Cyril, 13 Nov. 2026): automation goes through FrugalCast Local ----------
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
-  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
+  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
   const API = (() => {
     let via = null, asked = false;
     const enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -1080,6 +1191,7 @@
       if (j.weekly !== undefined) $('weekly').checked = !!j.weekly;
       if (j.annual) { const need = annualNeed(); if (!(need > 0 && learnN >= need)) throw new Error(need ? `"annual" needs one year of learning data: at least ${need.toLocaleString('en')} values` : '"annual" needs one period = one day (24, 48 or 96 steps, for instance)'); }
       if (j.annual !== undefined) $('annual').checked = !!j.annual;
+      syncAnnual();
       if (j.horizon !== undefined) { if (!(Number.isInteger(+j.horizon) && +j.horizon >= 1 && +j.horizon <= 100)) throw new Error('"horizon" must be a whole number from 1 to 100'); $('horizon').value = String(+j.horizon); }
       if (j.models) {
         const bad = j.models.filter(i => !E.MODELS[i]);
@@ -1119,6 +1231,7 @@
       if (j.norm) setRadio('norm', j.norm);
       if (j.clip !== undefined) $('clip').checked = !!j.clip;
       if (j.solar !== undefined) setSolar(j.solar || null);
+      savedBoxcoxLambda=Number.isFinite(j.boxcoxLambda)?j.boxcoxLambda:null;$('boxcox').checked=!!j.boxcox;const bcOK=syncBoxcox();if(j.boxcox&&!bcOK)throw new Error('Box-Cox needs every value > 0. No shift is added');drawDataViz();
     }
     function current() {
       const r = readT(), lb = r.error ? null : E.inputOptions(r.T);
@@ -1131,11 +1244,12 @@
         inputSize: $('inputSize').value, pca: $('inputSelection').value === 'pca', pcaVar: +$('inputKeep').value / 100, inputSelection: selectionSettings(),
         interval: Object.assign($('asym').checked ? { kind: $('bandKind').value, mode: 'asymmetric', lower: +$('qlo').value, upper: +$('qhi').value } : { kind: $('bandKind').value, mode: 'symmetric', coverage: +$('cov').value }, { perPhase: $('bandPhase').checked }),
         prep: radio('prep'), norm: radio('norm'), clip: $('clip').checked, solar: solarSave() };
+      if($('boxcox').checked){j.boxcox=true;j.boxcoxLambda=boxcoxPreview().boxcoxLambda;}
       const modelWarnings=E.modelWarnings({train:j.learn,models:j.models,cfg:{T:r.T}});
       if(modelWarnings.length)j.modelWarnings=modelWarnings;
       // Descriptive fitted metadata only: never reuse it as a new filter ranking.
       // A changed series or setting must not carry a previous run's retained lags.
-      const comparable = o => { const { label, learn, forecast, fittedInputs, retainedInputs, modelWarnings, ...rest } = o; return JSON.stringify(rest); };
+      const comparable = o => { const { label, learn, forecast, fittedInputs, retainedInputs, modelWarnings, boxcoxLambda, ...rest } = o; return JSON.stringify(rest); };
       if (result && ran && job && comparable(j) === comparable(ran) && j.learn.length===job.train.length && j.forecast.length===job.test.length && j.learn.every((v,i)=>v===job.train[i]) && j.forecast.every((v,i)=>v===job.test[i])) {
         j.retainedInputs={infoOnly:true,byHorizon:Object.fromEntries(result.horizons.map(h=>[String(h.h),Object.fromEntries(Object.entries(h.models).map(([id,m])=>[id,inputDetails(id,m)]))]))};
         j.fittedInputs={infoOnly:true,byModel:j.retainedInputs.byHorizon[String(H().h)]};
@@ -1143,7 +1257,7 @@
       return j;
     }
     function results() {
-      const h = H(), FX = self.FrugalCastFitted, cfgH = { ...job.cfg, horizon: h.h };
+      const h = H(), FX = self.FrugalCastFitted, cfgH = { ...job.cfg, horizon: h.h, ...(result.prep?.boxcox?{boxcoxLambda:result.prep.boxcox.boxcoxLambda}:{}) };
       // settings frozen at the click, in the format of Save file (frugalcast-job/1): Open file reads this file back as a job;
       // the two series are included when "Include my series" is ticked, as for Save file (2026-12-02, Cyril: the two saves must coincide)
       const j = $('jobData').checked ? { ...ran, learn: Array.from(job.train), forecast: Array.from(job.test) } : ran;
@@ -1151,11 +1265,11 @@
       return { format: 'frugalcast-results/2', tool: 'FrugalCast', url: SITE, cite: CITE, licence: 'Free for non-commercial use (PolyForm Noncommercial 1.0.0 / CC BY-NC 4.0). Please cite.',
         guide: 'Every field is described in API.md section 3; each model block "fitted" uses the symbols of the protocol (protocol#model-<id>) and is enough to recompute the forecasts outside FrugalCast (test/refit_outside.py).',
         settings: j, engineSettings: cfgH, modelWarnings:result.modelWarnings||[], diagnostics: plotTests(h), horizon: h.h, step: h.t.map(t => t + 1),
-        issue: h.t.map(k => k + ntr - h.h), indexNote: 'issue = index t of the forecast issue time, counted from 0 over the learning values used followed by the values to forecast; the target is t + horizon; step = position of the target in the series to forecast (1 = first value)',
+        issue: h.t.map(k => k + ntr - h.h), indexNote: 'issue = index t of the forecast issue time, counted from 0 over the learning values used followed by the test values; the target is t + horizon; step = position of the target in the test series (1 = first value)',
         observed: h.y, night: h.night || null, preparation: FX ? FX.preparation(result.prep, job.cfg, result.nonneg, result.solar) : null,
         models: Object.fromEntries(live(h).map(id => {
           const m = h.models[id];
-          return [id, { name: E.MODELS[id].name, forecast: m.pred, lower: m.lo, upper: m.hi, interval: m.interval, fitted: FX ? FX.describe(id, m, cfgH, E.MODELS) : null, intervals: FX ? FX.intervals(m, cfgH) : null, score: m.score, scoreAll: m.scoreAll, chosen: m.chosen, parameters: FrugalCastSettings.describe(id,m,job.cfg,E.MODELS), inputs: inputDetails(id, m), inputDetails: inputDetails(id, m), lambda: m.lambda ?? m.chosen?.['ridge λ (GCV)'] ?? m.chosen?.ridge, validationRmse: m.cvRmse, validationScale: m.cvDen, validationFolds: m.cvFolds, tried: m.tried }];
+          return [id, { name: E.MODELS[id].name, ...(m.boxcox?{boxcox:m.boxcox}:{}), forecast: m.pred, lower: m.lo, upper: m.hi, interval: m.interval, fitted: FX ? FX.describe(id, m, cfgH, E.MODELS) : null, intervals: FX ? FX.intervals(m, cfgH) : null, score: m.score, scoreAll: m.scoreAll, chosen: m.chosen, parameters: FrugalCastSettings.describe(id,m,job.cfg,E.MODELS), inputs: inputDetails(id, m), inputDetails: inputDetails(id, m), lambda: m.lambda ?? m.chosen?.['ridge λ (GCV)'] ?? m.chosen?.ridge, validationRmse: m.cvRmse, validationScale: m.cvDen, validationFolds: m.cvFolds, tried: m.tried }];
         })),
         solar: result.solar || null, cvValidation: h.cvValidation, persistence: h.persistence,
         skipped: result.skipped };
@@ -1163,13 +1277,14 @@
     // provenance (2026-11-25): what is needed to check and repeat the run; computed in the browser, nothing is sent
     const sha256 = async text => { try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return null; } };
     async function provenance(h) {
-      let engine = null;
+      let engine = null,boxcoxHash=null;
       try { engine = await sha256((await (await fetch(document.querySelector('script[src^="engine.js"]').src, { cache: 'force-cache' })).text()).replace(/\r\n?/g, '\n')); } catch (e) { /* offline copy */ }
+      if(job.cfg.boxcox)try{boxcoxHash=await sha256((await(await fetch(document.querySelector('script[src^="boxcox.js"]').src,{cache:'force-cache'})).text()).replace(/\r\n?/g,'\n'));}catch(e){/* offline copy */}
       const ids = live(h), idx = h.scored || h.y.map((_, i) => i), err = id => idx.map(i => h.y[i] - h.models[id].pred[i]), wil = [];
       const sidx = E.spacedTargets(idx, h.h), errS = id => sidx.map(i => h.y[i] - h.models[id].pred[i]);
       for (let i = 0; i < ids.length; i++) for (let k = i + 1; k < ids.length; k++) { const w = E.wilcoxon(errS(ids[i]), errS(ids[k])); wil.push({ a: ids[i], b: ids[k], n: w.n, ties: w.zeros, medianDiff: w.medianDiff, z: w.z, p: w.p, exact: !!w.exact, better: w.better === 'a' ? ids[i] : w.better === 'b' ? ids[k] : null }); }
       return {
-        created_utc: new Date().toISOString(), engine: { version: (/Version ([\d.]+)/.exec(CITE) || [])[1] || null, sha256: engine, note: 'SHA-256 of engine.js with LF line ends, as the local kit computes it' },
+        created_utc: new Date().toISOString(), ...(job.cfg.boxcox?{boxcox:{source:'boxcox.js',sha256:boxcoxHash}}:{}), engine: { version: (/Version ([\d.]+)/.exec(CITE) || [])[1] || null, sha256: engine, note: 'SHA-256 of engine.js with LF line ends, as the local kit computes it' },
         inputs: { learning: { n: job.train.length, sha256: await sha256(job.train.join('\n')) }, forecast: { n: job.test.length, sha256: await sha256(job.test.join('\n')) }, note: 'SHA-256 of the values, one per line, as JavaScript writes numbers' },
         scoredTargets: idx.length, wilcoxon: { test: 'Wilcoxon signed-rank, paired, two-sided, on absolute errors of one scored target every h steps (errors that do not overlap); normal approximation with tie and continuity corrections from 20 nonzero pairs, exact p-value below; successive errors can still be correlated', targets: sidx.length, step: h.h, pairs: wil },
         reproduce: 'Same series (same SHA-256), same settings and same engine SHA-256 give the same numbers (random draws seeded, seed 42).',
