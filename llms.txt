@@ -150,5 +150,5 @@ Every model forecasts directly: a separate fit for each horizon h predicts y(t+h
 
 Input labels and annual example
 - The inputs are labelled Learning series and Test series (forecast and scored). JSON keys remain learn and forecast.
-- Solar GHI with UTC dates and Annual cycle on reuses the Kragujevac GHI values. The UTC date column starts at 2023-09-01T00:00Z at hourly steps and annual is true.
+- The Kragujevac GHI example has its UTC start time (2023-09-01T00:00Z), so Annual cycle can be ticked on it.
 - The annual setting is visible when on. It supplies day-of-year sine/cosine inputs to AR, kNN and ELM. PAR needs five years for its separate average-year mode.

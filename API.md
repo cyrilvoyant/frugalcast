@@ -247,7 +247,5 @@ The page calls the two inputs Learning series and Test series (forecast and scor
 The JSON fields remain `learn` and `forecast`. Existing job files use the same format.
 The test series contains observed values so the page can compute scores.
 
-Solar GHI with UTC dates and Annual cycle on reuses the existing Kragujevac GHI values.
-It adds their UTC date column from the documented start, 2023-09-01T00:00Z, with one hour per step.
-It switches on `annual: true`. No new observations are added and the seven existing examples are unchanged.
+The Kragujevac GHI example has its UTC start time, 2023-09-01T00:00Z, so `annual: true` can be used with it.
 The active annual option is shown beside the checkbox. PAR still needs five years of learning data for its annual mode.

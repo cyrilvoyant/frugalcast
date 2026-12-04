@@ -31,7 +31,7 @@ A data check appears under each box as soon as data are pasted. Each line may st
 - Optional Box-Cox power in Before modelling (Box and Cox 1964), only when every value is > 0, with no shift. Lambda is chosen by maximum likelihood on the learning series (grid -2 to 2 by 0.01) and shown on the page and in saved files. Forecasts, centiles and limits go back to the original units. Unticked, every forecast, interval and metric is the same as 1.7.0.
 - Six diagnostic plots, each naming its best model: reliability, PIT, QQ, forecast against observation, error density (smallest |nMBE|, nMBE of each model) and a violin of the absolute errors (nMAE). Chi-square, Jarque-Bera, Student t (r ≠ 0) and paired Wilcoxon tests under them. The QQ plot and Jarque-Bera use the same test errors.
 - Bias flag when |nMBE| > 0.05, with advice to try centring for PAR without annual cycle and complex AR without PCA.
-- Inputs named Learning series and Test series (forecast and scored); a dated solar example with the annual cycle.
+- Inputs named Learning series and Test series (forecast and scored); the annual cycle can be ticked on the Kragujevac GHI example.
 
 ## What is new in 1.7.0
 

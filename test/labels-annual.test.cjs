@@ -35,10 +35,10 @@ test('legacy example-job file and all seven data files are byte-for-byte unchang
  assert.equal(job.annual,false);assert.equal(job.period,24);
  assert.equal(Object.hasOwn(job,'test'),false);assert.equal(Object.hasOwn(job,'training'),false);
 });
-test('new annual option keeps the seven original example choices and adds a view of GHI',()=>{
+test('example list keeps the seven example series (the dated GHI view was removed in 1.7.1)',()=>{
  const sel=html.match(/<select id="exsel"[\s\S]*?<\/select>/)[0];
  const values=[...sel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(values,['ghi','ghi-annual','gti','dkasc','edf','sunspots','eurusd','us10y']);
+ assert.deepEqual(values,['ghi','gti','dkasc','edf','sunspots','eurusd','us10y']);
  assert.match(sel,/<option value="ghi" selected>/);
 });
 test('annual checkbox has a visible active state and a live explanation',()=>{
