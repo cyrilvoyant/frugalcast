@@ -8,7 +8,7 @@ FrugalCast is free for research, teaching and any other **non-commercial** use, 
 
 ## Code
 
-The code (`engine.js`, `app.js`, `worker.js`, `kalpha.js`, `papers.js`, `style.css`, `index.html`) is under the **PolyForm Noncommercial License 1.0.0**: https://polyformproject.org/licenses/noncommercial/1.0.0/
+The code (`engine.js`, `app.js`, `worker.js`, `kalpha.js`, `papers.js`, `style.css`, `index.html`) is under the **PolyForm Noncommercial License 1.0.0**: https://polyformproject.org/licenses/noncommercial/1.0.0
 
 Required Notice: Copyright (c) 2026 Cyril Voyant (https://www.cyrilvoyant.com)
 

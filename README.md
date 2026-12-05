@@ -136,7 +136,7 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 ## Licence and citation
 
-Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
+Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
 > Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.8.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
