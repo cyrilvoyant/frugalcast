@@ -298,3 +298,19 @@ details.sec>div{max-width:1120px}
 @media(max-width:740px){.diagnostic-grid{grid-template-columns:minmax(0,1fr)}.diagnostic-card{padding:10px}.plot-legend{min-height:0}}
 
 .wilcoxon-verdict table{width:100%;margin:7px 0;border-collapse:collapse;font-size:.74rem;line-height:1.35}.wilcoxon-verdict th,.wilcoxon-verdict td{padding:5px 4px;white-space:normal;text-align:left;overflow-wrap:anywhere}.wilcoxon-verdict th:last-child,.wilcoxon-verdict td:last-child{white-space:nowrap}
+.topbar .brandlogo{height:42px;width:auto;align-self:center;border-radius:3px;flex-shrink:0}
+@media(max-width:620px){.topbar .brandlogo{height:34px}}
+.topbar .motto{white-space:nowrap}.topbar .wrap{align-items:center}
+.datarow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:14px 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.datarow .dopt{display:inline-flex;align-items:center;gap:6px}.datarow .dor{color:var(--muted);font-style:italic}
+.datarow .dn{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--p2,#1d4ed8);color:#fff;font-size:.75rem;font-weight:700;flex:none}
+.datarow .dopt.dsel{flex:1 1 12rem;min-width:12rem;max-width:30rem}.datarow .btn{white-space:nowrap}.datarow select{width:100%;min-width:0;text-overflow:ellipsis;display:inline-block;margin:0}.datarow #exlabel{flex-basis:100%;margin:0}
+.topbar .brandlink{display:inline-flex;align-self:center}.topbar .brandname{color:inherit;text-decoration:none}.topbar .brandname:hover{text-decoration:underline}
+@media(max-width:620px){.datarow .dopt{flex-wrap:wrap;max-width:100%;min-width:0}.datarow select{max-width:100%;min-width:0;width:100%}table.cmp{display:block;overflow-x:auto;max-width:100%}}
+@media(max-width:620px){.runbar{padding:8px 10px;gap:8px;margin-top:16px}.runbar .btn{padding:6px 10px;font-size:.85rem;min-height:0}.runbar #go{padding:8px 18px}.runbar .bar{flex:1;min-width:40px}.runbar .jobs{gap:4px;flex-wrap:wrap}.runbar .jobs .jobhelp{display:none}.runbar .jobs .chk{font-size:.78rem}}
+/* 1.8.0: an imported file is named clearly under the data row */
+.datarow #exlabel.imported{display:block;color:var(--ink);font-weight:600;background:var(--soft);border-left:3px solid var(--link);padding:6px 10px;border-radius:4px}
+
+/* Variable meaning and source unit: visible, same typeface as the page. */
+.series-info{margin:.65rem 0 1rem;line-height:1.55;font-size:.95rem;color:var(--ink,#172536)}
+.series-info[hidden]{display:none}

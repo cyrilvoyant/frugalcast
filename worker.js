@@ -1,6 +1,6 @@
 /* The page starts one coordinator. That worker can run at most four independent
    model workers. Serial fallback uses exactly the same engine and result schema. */
-importScripts('boxcox.js?v=1.7.1', 'kalpha.js?v=1.7.1', 'filters.js?v=1.7.1', 'engine.js?v=1.7.1');
+importScripts('boxcox.js?v=1.8.0', 'kalpha.js?v=1.7.1', 'filters.js?v=1.7.1', 'engine.js?v=1.8.0');
 
 function run(job) {
   let last = 0; const finalInputs = new Map();

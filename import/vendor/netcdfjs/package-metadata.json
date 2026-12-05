@@ -1,0 +1,105 @@
+{
+  "bugs": {
+    "url": "https://github.com/cheminfo/netcdfjs/issues"
+  },
+  "dist": {
+    "shasum": "4ce8ea4d2aabdc63cc7ac74ef629833cf7b33f13",
+    "tarball": "https://registry.npmjs.org/netcdfjs/-/netcdfjs-4.0.0.tgz",
+    "fileCount": 38,
+    "integrity": "sha512-98DBig9KmiCZC6kU0Y8OXR5Gj39KenMgp6sblpSdg+5oVscTjhm5r5oLiznlqBZyhRGQqlAMEyWjQnMh4/iPOA==",
+    "signatures": [
+      {
+        "sig": "MEUCIQDFRkH5+EUjAx4BBL34EzAzRwpeA80nM9YYL29XXusR1wIgKy780eQ2cGXFj3fWQvFiOnqf8q5WTARSB5YmPNIDeak=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 65797
+  },
+  "name": "netcdfjs",
+  "type": "module",
+  "author": {
+    "url": "https://github.com/maasencioh",
+    "name": "Miguel Asencio",
+    "email": "maasencioh@gmail.com"
+  },
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "gitHead": "40ce2aa8c570931920c35bf162b83829121e962c",
+  "license": "MIT",
+  "scripts": {
+    "tsc": "npm run clean && npm run tsc-build",
+    "test": "npm run test-only && npm run check-types && npm run eslint && npm run prettier",
+    "clean": "rimraf lib",
+    "eslint": "eslint src",
+    "prepack": "npm run tsc",
+    "prettier": "prettier --check src",
+    "test-only": "vitest run --coverage",
+    "tsc-build": "tsc --project tsconfig.build.json",
+    "eslint-fix": "npm run eslint -- --fix",
+    "check-types": "tsc --noEmit",
+    "prettier-write": "prettier --write src"
+  },
+  "_npmUser": {
+    "name": "cheminfo-bot",
+    "email": "bot+npm-cheminfo@zakodium.com"
+  },
+  "homepage": "https://github.com/cheminfo/netcdfjs",
+  "keywords": [
+    "netcdf",
+    "nc",
+    "data",
+    "format"
+  ],
+  "repository": {
+    "url": "git+https://github.com/cheminfo/netcdfjs.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.9.0",
+  "description": "Read and explore NetCDF files",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "targos",
+      "email": "npm@secmail.targos.dev"
+    },
+    {
+      "name": "lpatiny",
+      "email": "luc@patiny.com"
+    },
+    {
+      "name": "cheminfo-bot",
+      "email": "bot+npm-cheminfo@zakodium.com"
+    },
+    {
+      "name": "stropitek",
+      "email": "kostro.d@gmail.com"
+    },
+    {
+      "name": "maasencioh",
+      "email": "maasencioh@gmail.com"
+    }
+  ],
+  "_nodeVersion": "24.14.0",
+  "dependencies": {
+    "iobuffer": "^6.0.1"
+  },
+  "_hasShrinkwrap": false,
+  "devDependencies": {
+    "eslint": "^9.39.0",
+    "rimraf": "^6.1.3",
+    "vitest": "^4.0.18",
+    "prettier": "^3.8.1",
+    "typescript": "^5.9.3",
+    "@types/node": "^25.3.5",
+    "@zakodium/tsconfig": "^1.0.2",
+    "@vitest/coverage-v8": "^4.0.18",
+    "eslint-config-cheminfo-typescript": "^21.1.0"
+  },
+  "_npmOperationalInternal": {
+    "tmp": "tmp/netcdfjs_4.0.0_1772804827906_0.8413981330415201",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "netcdfjs@4.0.0",
+  "version": "4.0.0"
+}

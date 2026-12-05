@@ -1,0 +1,96 @@
+{
+  "bugs": {
+    "url": "https://github.com/usnistgov/h5wasm/issues"
+  },
+  "dist": {
+    "shasum": "fd58a1cdcbc27d21bf639d65d00fce9948238141",
+    "tarball": "https://registry.npmjs.org/h5wasm/-/h5wasm-0.10.3.tgz",
+    "fileCount": 55,
+    "integrity": "sha512-W4Jy5ExtX/VNbyD8GdOBckDuj6AL16TemppVNxZsV3rJZEWCv2sxlCzOttZLer3zkMttbDYsWHl0qt1z3Bln+Q==",
+    "signatures": [
+      {
+        "sig": "MEUCIQC2beZhcTr69RHZLl7R8QMx06gpiIDtfjlRid7rVsPDdgIgPCN0spkctBVhJUbw6tKiT/eV45z7G5P1PZakjw9zn/M=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/h5wasm@0.10.3",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 14731385
+  },
+  "main": "./dist/iife/hdf5_hl.js",
+  "name": "h5wasm",
+  "type": "module",
+  "_from": "file:h5wasm-0.10.3.tgz",
+  "types": "./src/hdf5_hl.d.ts",
+  "author": {
+    "name": "Brian B. Maranville"
+  },
+  "module": "./dist/esm/hdf5_hl.js",
+  "browser": "./dist/iife/h5wasm.js",
+  "exports": {
+    ".": {
+      "types": "./src/hdf5_hl.d.ts",
+      "import": "./dist/esm/hdf5_hl.js"
+    },
+    "./node": {
+      "types": "./src/hdf5_hl.d.ts",
+      "import": "./dist/node/hdf5_hl.js"
+    }
+  },
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "scripts": {
+    "test": "node ./test/test.mjs",
+    "build": "npm run build_esm && npm run build_node && npm run build_types && npm run build_iife",
+    "build_esm": "tsc src/hdf5_hl.ts src/file_handlers.ts --strict --outDir dist/esm --target es2020",
+    "build_iife": "esbuild --bundle dist/esm/hdf5_hl.js --outfile=dist/iife/h5wasm.js --format=iife --global-name=h5wasm",
+    "build_node": "tsc src/hdf5_hl.ts --outDir dist/node --target es2020 --allowJs --esModuleInterop",
+    "build_types": "tsc --declaration --strict --emitDeclarationOnly src/hdf5_hl.ts --target es2020"
+  },
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "oidc:a2c58ea6-5cb0-4e3b-a51d-9296c040168c"
+    }
+  },
+  "homepage": "https://github.com/usnistgov/h5wasm#readme",
+  "keywords": [
+    "hdf5",
+    "javascript",
+    "es6",
+    "browser",
+    "webassembly"
+  ],
+  "_resolved": "/home/runner/work/h5wasm/h5wasm/h5wasm-0.10.3.tgz",
+  "_integrity": "sha512-W4Jy5ExtX/VNbyD8GdOBckDuj6AL16TemppVNxZsV3rJZEWCv2sxlCzOttZLer3zkMttbDYsWHl0qt1z3Bln+Q==",
+  "repository": {
+    "url": "git+https://github.com/usnistgov/h5wasm.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.13.0",
+  "description": "A high-level library for reading and writing HDF5 files from Javascript, using a wasm-compiled version of the HDF5 C library",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "bmaranville",
+      "email": "brian.maranville@nist.gov"
+    }
+  ],
+  "_nodeVersion": "24.16.0",
+  "_hasShrinkwrap": false,
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^6.0.2"
+  },
+  "_npmOperationalInternal": {
+    "tmp": "tmp/h5wasm_0.10.3_1781201303776_0.3537547348248751",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "h5wasm@0.10.3",
+  "version": "0.10.3"
+}

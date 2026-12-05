@@ -1,0 +1,85 @@
+/* FrugalCast 1.8.0 — import window (import/import-glue.js). Scoped to #impDlg; uses the page variables of style.css. */
+#impDlg{width:min(880px,calc(100vw - 32px));max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line);border-radius:14px;
+  background:var(--paper);color:var(--ink);box-shadow:0 20px 60px rgba(23,37,54,.25);overflow:hidden;font-size:.95rem;line-height:1.55}
+#impDlg[open]{display:flex;flex-direction:column}
+#impDlg::backdrop{background:rgba(23,37,54,.45)}
+#impDlg.dragging{outline:3px dashed var(--p2);outline-offset:-8px}
+#impDlg form{display:flex;flex-direction:column;min-height:0;flex:1;margin:0}
+#impDlg [hidden]{display:none!important}
+#impDlg a{color:var(--link)}
+#impDlg .imp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 26px 16px;border-bottom:1px solid var(--line);flex:none}
+#impDlg .imp-head h2{margin:0;font-size:1.3rem;color:var(--p2);letter-spacing:-.005em}
+#impDlg .imp-sub{margin:4px 0 0;color:var(--muted);font-size:.88rem}
+#impDlg .imp-x{flex:none;width:36px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--muted);font-size:1.3rem;line-height:1;display:grid;place-items:center}
+#impDlg .imp-x:hover{background:var(--soft);color:var(--ink)}
+#impDlg .imp-body{overflow:auto;padding:6px 26px 20px;flex:1;min-height:0}
+#impDlg .imp-foot{display:flex;align-items:center;gap:12px;padding:14px 26px;border-top:1px solid var(--line);background:var(--bg);flex:none}
+#impDlg .imp-foot .imp-hint{flex:1;min-width:0;color:var(--muted);font-size:.86rem}
+#impDlg .imp-step{padding:16px 0 18px;border-bottom:1px solid var(--line)}
+#impDlg .imp-step:last-child{border-bottom:0}
+#impDlg h3{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:1.05rem}
+#impDlg .imp-n{width:24px;height:24px;border-radius:50%;background:var(--p2);color:#fff;display:grid;place-items:center;font-size:.8rem;font-weight:700;flex:none}
+#impDlg label{display:block;margin:0;font-size:.86rem;color:var(--muted)}
+#impDlg input[type=text],#impDlg input[type=url],#impDlg select{display:block;width:100%;margin-top:4px;font:inherit;font-size:.93rem;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)}
+#impDlg input[type=url]{font-size:.88rem}
+#impDlg input[type=checkbox]{margin:0 6px 0 0;vertical-align:-2px}
+#impDlg .imp-row{display:flex;gap:10px;align-items:stretch;margin-top:4px}
+#impDlg .imp-row input{margin-top:0;flex:1;min-width:0}
+#impDlg .imp-row .btn{flex:none}
+#impDlg .btn.primary.sm{padding:7px 18px;font-size:.95rem;box-shadow:none}
+#impDlg .imp-cap{margin:6px 0 0;font-size:.84rem;color:var(--muted);line-height:1.5}
+#impDlg .imp-ex{margin:14px 0 0;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#impDlg .imp-exurl{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;width:100%;padding:0;border:0;background:none;text-align:left;color:var(--ink)}
+#impDlg .imp-exurl:hover code{text-decoration:underline}
+#impDlg .imp-tag{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+#impDlg .imp-exurl code{font:.84rem/1.4 ui-monospace,Consolas,monospace;color:var(--link);overflow-wrap:anywhere;min-width:0}
+#impDlg .imp-any{margin:18px 0 8px;font-weight:600}
+#impDlg .imp-drop{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:14px 16px;border:1.5px dashed #9fb1c3;border-radius:10px;background:var(--bg)}
+#impDlg.dragging .imp-drop{border-color:var(--p2);background:var(--soft)}
+#impDlg .imp-drop span{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere;min-width:0}
+#impDlg .imp-tipw{position:relative;display:inline-block;font-weight:400}
+#impDlg .imp-tip{border:0;background:none;padding:0 2px;color:var(--p2);font-size:.95em;cursor:help}
+#impDlg .imp-bubble{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:min(300px,70vw);padding:9px 12px;border-radius:8px;
+  background:var(--ink);color:#fff;font-size:.8rem;font-weight:400;line-height:1.45;box-shadow:var(--shadow);visibility:hidden;opacity:0;transition:opacity .12s;z-index:5;pointer-events:none}
+#impDlg .imp-tipw:hover .imp-bubble,#impDlg .imp-tipw:focus-within .imp-bubble{visibility:visible;opacity:1}
+#impDlg .imp-warn{margin:12px 0 0;padding:8px 12px;border-left:4px solid var(--p5);border-radius:6px;background:#fff8ea;color:#6b4a08;font-size:.88rem}
+#impDlg .imp-err{border-left-color:var(--bad);background:#fdf1ef;color:var(--bad)}
+#impDlg .imp-status{margin:12px 0 0;font-size:.88rem;color:var(--muted);overflow-wrap:anywhere}
+#impDlg .imp-status.imp-bad{color:var(--bad);font-weight:600}
+#impDlg progress{display:block;width:100%;height:6px;margin-top:8px;accent-color:var(--p2)}
+#impDlg .imp-opts{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:flex-end;margin-top:14px}
+#impDlg .imp-opts label{flex:none}
+#impDlg .imp-opts select{width:auto;min-width:140px}
+#impDlg .imp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:4px 0 0}
+#impDlg .imp-grid.two{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}
+#impDlg .imp-file{margin:0 0 12px;font-size:.88rem;color:var(--ink);overflow-wrap:anywhere}
+#impDlg .imp-file small{display:block;color:var(--muted)}
+#impDlg .imp-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+#impDlg .imp-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:2px 0 12px}
+#impDlg .imp-stat{padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#impDlg .imp-stat strong{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+#impDlg .imp-stat span{font-size:.78rem;color:var(--muted);line-height:1.3;display:block}
+#impDlg .imp-stat.bad strong{color:var(--bad)}
+#impDlg .imp-sum{margin:0 0 8px;font-size:.88rem}
+#impDlg details{margin:6px 0 0;font-size:.84rem;color:var(--muted)}
+#impDlg details summary{cursor:pointer;color:var(--link)}
+#impDlg details p{margin:6px 0 0;line-height:1.55}
+#impDlg svg.imp-plot{display:block;width:100%;height:auto;margin:10px 0 2px;border-bottom:1px solid var(--line)}
+#impDlg .imp-plot .g{stroke:var(--line)}#impDlg .imp-plot .t{fill:var(--muted);font-size:11px}
+#impDlg .imp-plot .m{fill:none;stroke:var(--p2);stroke-width:1.2}#impDlg .imp-plot .f{fill:var(--p1)}
+#impDlg .imp-legend{margin:2px 0 0;font-size:.8rem;color:var(--muted)}
+#impDlg .imp-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin:0 4px 0 10px}
+#impDlg .imp-legend i.m{background:var(--p2);height:3px;border-radius:2px;width:14px;vertical-align:2px;margin-left:0}
+#impDlg .imp-legend i.f{background:var(--p1)}
+#impDlg .imp-ok{color:#2e7d4f;font-weight:600}
+@media(max-width:620px){
+  #impDlg{width:calc(100vw - 12px);max-height:calc(100dvh - 12px);border-radius:10px}
+  #impDlg .imp-head{padding:14px 16px 12px}#impDlg .imp-body{padding:4px 16px 16px}#impDlg .imp-foot{padding:12px 16px;flex-wrap:wrap}
+  #impDlg .imp-foot .imp-hint{flex-basis:100%}#impDlg .imp-foot .btn{flex:1}
+  #impDlg .imp-grid,#impDlg .imp-grid.two{grid-template-columns:minmax(0,1fr)}
+  #impDlg .imp-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #impDlg .imp-drop{flex-direction:column;align-items:stretch;text-align:center}
+  #impDlg .imp-bubble{left:auto;right:-8px;transform:none}
+}
+#impDlg .imp-actions:has(> #impAdjust[hidden]:only-child){display:none}
+#impDlg .imp-status:empty{display:none}

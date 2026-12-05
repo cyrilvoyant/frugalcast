@@ -405,7 +405,8 @@
       : center !== 0 || scale !== 1 ? raw.map(v => (v - center) / scale) : raw;
     const nonneg = S.subarray(0, ntrain).every(v => v >= 0);
     const origNonneg = originalRaw.subarray(0,ntrain).every(v => v >= 0);
-    const clip = cfg.clip !== false && origNonneg ? (v => Math.max(0, v)) : (v => v);
+    // 1.8.0 (Cyril, 2026-12-05): clip is off by default and on by default for solar series; an explicit cfg.clip always wins.
+    const clip = clipOn(cfg) && origNonneg ? (v => Math.max(0, v)) : (v => v);
     // toOriginal(v, j): back to the units of the series for a forecast whose target is at index j
     return { raw, S, Ntr: ntrain, N: raw.length, cfg, T: cfg.T, center, scale, prof, nonneg, origNonneg, clip,
       toOriginal: (v, j) => clip(bc?BC.inverse(v*scale+level(j),bc.fit.boxcoxLambda):v*scale+level(j)),
@@ -1686,8 +1687,21 @@
 
   /* ---------- public entry: run the chosen models on every horizon ----------
      job: {train, test, cfg, models:[ids]} ; hooks: {progress(frac, text), stop()} */
+  // 1.8.0 (Cyril, 2026-12-05): one clip rule for the page, the API and the grid. Off by default, on by default for solar
+  // series (cfg.solar), an explicit cfg.clip always wins. For a solar series it also sets negative MEASURED values to 0
+  // (night offset of pyranometers) before anything else, and the run reports how many.
+  const clipOn = cfg => cfg.clip ?? !!cfg.solar;
+  function clipMeasurements(job) {
+    if (!(job.cfg.solar && clipOn(job.cfg))) return { job, clipped: null };
+    const neg = a => a.reduce((n, v) => n + (v < 0), 0), nl = neg(job.train), nt = neg(job.test);
+    if (!(nl + nt)) return { job, clipped: null };
+    const z = a => a.map(v => (v < 0 ? 0 : v));
+    return { job: Object.assign({}, job, { train: z(job.train), test: z(job.test) }), clipped: { learn: nl, test: nt } };
+  }
+  E.clipMeasurements = clipMeasurements;
   // the two series as the models see them (same trimming and preparation as E.run), for the Data distributions panel
   E.preparedView = function (train, test, cfg) {
+    ({ train, test } = clipMeasurements({ train, test, cfg }).job);
     const gapTrim = cfg.gap && cfg.T >= 2 ? train.length % cfg.T : 0, tr = gapTrim ? train.slice(0, train.length - gapTrim) : train;
     const c = preparedContext(Float64Array.from(tr.concat(test)), tr.length, cfg);
     return { train: Array.from(c.S.subarray(0, tr.length)), test: Array.from(c.S.subarray(tr.length)), rawTrain: tr, rawTest: test, ...(c.boxcox?{boxcox:c.boxcox}:{}) };
@@ -1700,6 +1714,7 @@
   E.run = function (job, hooks) {
     hooks = hooks || {};
     const cfg = job.cfg;
+    let clippedMeasurements; ({ job, clipped: clippedMeasurements } = clipMeasurements(job));
     if(cfg.boxcox&&!job.train.concat(job.test).every(v=>Number.isFinite(v)&&v>0))throw new Error('Box-Cox needs every learning and test value > 0 and finite. No shift is added.');
     // not right after (cfg.gap): the test series starts at the hour of the first learning value, so the learning series
     // ends on whole periods; its last (length mod T) values are not used (Cyril 2026-11-25: no whole-periods rule for the user)
@@ -1710,18 +1725,24 @@
     prepareInputSelection(job,ctx);
     const { center: m0, scale: s0, origNonneg, clip: clipO } = ctx;
     cfg.lbOpts = cfg.lbOpts || E.inputOptions(cfg.T);
-    const clip = (!cfg.boxcox && cfg.clip !== false && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
+    const clip = (!cfg.boxcox && clipOn(cfg) && ctx.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v);
     const out = { horizons: [], skipped: [], nonneg: origNonneg, prep: { mean: m0, sd: s0, profile: ctx.prof ? Array.from(ctx.prof) : undefined, preparedNonneg: ctx.nonneg, learningTrimmed: gapTrim } };
     if(ctx.boxcox){out.boxcoxLambda=ctx.boxcox.boxcoxLambda;out.prep.boxcox={...ctx.boxcox,foldsByHorizon:[],order:['Box-Cox on raw values','preparation','model','undo preparation','inverse Box-Cox','clip in original units']};}
     if(cfg.armaMethod==='moments'&&job.models.includes('arma'))out.migrationNotes=['moments retired in 1.5.1, HR direct used'];
     const warnings=E.modelWarnings(job);if(warnings.length)out.modelWarnings=warnings;
     if (inputSelections.has(cfg)) out.inputSelection = Array.from(inputSelections.get(cfg), ([h, value]) => ({ h, ...value }));
     if (gapTrim) out.gapTrim = gapTrim;
+    if (clippedMeasurements) out.clippedMeasurements = clippedMeasurements;
+    // 1.8.0 (Cyril, 2026-12-04): values added by the gap-filling rule are not measurements; filled test targets are left
+    // out of every score, paired test and diagnostic (common mask). cfg.filledTest = indices in the test series.
+    const filledT = new Uint8Array(Sorig.length); let nFilledTest = 0;
+    for (const j of (Array.isArray(cfg.filledTest) ? cfg.filledTest : [])) if (Number.isInteger(j) && j >= 0 && j < job.test.length && !filledT[job.train.length + j]) { filledT[job.train.length + j] = 1; nFilledTest++; }
+    if (nFilledTest) out.filled = { test: nFilledTest, testShare: nFilledTest / job.test.length, rule: 'filled test targets are left out of every score, paired test and diagnostic', byHorizon: [] };
     if (cfg.gap && cfg.weekly && cfg.gapSameDay !== true) throw new Error('The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
     if (cfg.gap && cfg.annual && cfg.gapSameDay !== true) throw new Error('The test series was taken later: the day of the year can be used only when both series start on the same day of the year and at the same hour (confirm it, or untick “annual”).');
     let sol = null;
     if (cfg.solar) {
-      if (!origNonneg || job.test.some(v => v < 0)) throw new Error('Solar series: learning and test values must be nonnegative before centring or scaling. Correct the source data or untick Solar series.');
+      if (!origNonneg || job.test.some(v => v < 0)) throw new Error('Solar series: learning and test values must be nonnegative before centring or scaling. Tick “Clip measurements and forecasts at 0”, correct the source data, or untick Solar series.');
       sol = { scoreOn: cfg.solar.scoreOn || 'day', cvOn: cfg.solar.cvOn || 'all', night: ['sun', 'none'].includes(cfg.solar.night) ? cfg.solar.night : 'observed' };
       const z = job.train.filter(v => v === 0).length;
       if (sol.night === 'sun') {
@@ -1808,7 +1829,12 @@
         warning: fallback ? 'No validation targets above zero. Settings were chosen using all validation targets.' : undefined,
         normalization: { method: cvNormal.method, denominator: cvNormal.value }, normalizationNote: cvNormal.note };
       const H = { h, t: smp.te.map(t => t + h - ctx.Ntr), y, models: {}, cvValidation };
-      const pick = sol && sol.scoreOn === 'day' ? smp.te.map((t, i) => (isDay(t + h) ? i : -1)).filter(i => i >= 0) : null;
+      const solPick = sol && sol.scoreOn === 'day' ? smp.te.map((t, i) => (isDay(t + h) ? i : -1)).filter(i => i >= 0) : null;
+      const measured = nFilledTest ? smp.te.map((t, i) => (filledT[t + h] ? -1 : i)).filter(i => i >= 0) : null; // targets that are measurements
+      const pick = nFilledTest ? (solPick ? solPick.filter(i => !filledT[smp.te[i] + h]) : measured) : solPick;
+      if (nFilledTest) { out.filled.byHorizon.push({ h, excluded: smp.te.length - measured.length, scored: pick.length }); if (!pick.length && (solPick ? solPick.length : smp.te.length)) throw new Error(`Horizon ${h}: every scored test target is a filled value, so nothing can be scored.`); } // only when the mask itself empties the scored set (review Antigravity 2026-12-04)
+      const subM = a => measured ? measured.map(i => a[i]) : a; // all hours (night included), filled targets left out
+      const bandM = bd => measured ? { lo: subM(bd.lo), hi: subM(bd.hi), cq: (j, k) => bd.cq(measured[j], k), pitSpan: (v, j) => bd.pitSpan(v, measured[j]), notes: bd.notes } : bd;
       const sub = a => pick ? pick.map(i => a[i]) : a;
       H.scored = pick; // indices of the scored targets (null = all): the same targets for the paired tests (E.wilcoxon)
       const selectBand = bd => pick ? {
@@ -1824,7 +1850,7 @@
       let raw = null;
       if (ctx.prof) {
         const cfgN = Object.assign({}, cfg, { prep: 'none' }), ctxN = preparedContext(Sorig, ctx.Ntr, cfgN);
-        raw = { ctx: ctxN, clip: (!cfg.boxcox && cfg.clip !== false && ctxN.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v),
+        raw = { ctx: ctxN, clip: (!cfg.boxcox && clipOn(cfg) && ctxN.nonneg) ? (v => (v < 0 ? 0 : v)) : (v => v),
           smp: Object.assign({}, smp, { folds: smp.folds.map(f => {
             const context = preparedContext(Sorig, f.fitTs[f.fitEnd - 1] + h + 1, cfgN, ctx.Ntr);
             return attachCalibration({...f,context,errorAt:(t,prediction)=>(Sorig[t+h]-context.toOriginal(prediction,t+h))/(cfg.boxcox?1:s0)},ctx,Sorig,h);
@@ -1835,10 +1861,17 @@
         const step = (m.isELM || m.isELMv) ? u / nIt : m.usesInputs ? 1 : u;
         const tick = () => { done += step; hooks.progress && hooks.progress(Math.min(1, done / total), `${m.name}, horizon ${h}`); };
         let r; const useRaw = raw && m.rawOnly, mctx = useRaw ? raw.ctx : ctx;
-        if (m.isELMv || m.isELM) r = runELM(ctx, m, h, smp, clip, tick, hooks.stop);
-        else if (m.isKNN) r = M.knn.run(ctx, h, smp, clip, tick, hooks.stop);
-        else if (m.usesInputs) r = runAR(ctx, m, h, smp, clip, tick);
-        else { r = useRaw ? runSimple(raw.ctx, m, h, raw.smp, raw.clip) : runSimple(ctx, m, h, smp, clip); tick(); }
+        // 1.8.0 (2026-12-05): a model with no finite candidate on this series is set aside with its reason; the other models still run
+        try {
+          if (m.isELMv || m.isELM) r = runELM(ctx, m, h, smp, clip, tick, hooks.stop);
+          else if (m.isKNN) r = M.knn.run(ctx, h, smp, clip, tick, hooks.stop);
+          else if (m.usesInputs) r = runAR(ctx, m, h, smp, clip, tick);
+          else { r = useRaw ? runSimple(raw.ctx, m, h, raw.smp, raw.clip) : runSimple(ctx, m, h, smp, clip); tick(); }
+        } catch (e) {
+          if (!/^No finite candidate for /.test(e && e.message)) throw e;
+          out.skipped.push({ id, name: m.name, h, why: `no finite fit at horizon ${h} on this series (every candidate setting gave non-finite values${cfg.boxcox ? ', for instance after the Box-Cox power' : ''})` });
+          continue;
+        }
         // back to the units of the series (residuals scaled by s0; scaled residuals of complex AR stay unitless, their scale is mapped)
         r.pred = r.pred.map((v,i)=>cfg.boxcox?mctx.toTransformed(v,smp.te[i]+h):mctx.toOriginal(v,smp.te[i]+h));
         if (r.scale) r.scale = r.scale.map(v => v * s0); else r.resid = r.resid.map(v => v * s0);
@@ -1871,7 +1904,7 @@
         H.models[id] = { pred: r.pred, lo: bd.lo, hi: bd.hi, chosen: r.chosen || {}, nparams: r.nparams || 0, cv: r.cv,
           tried: (r.tried || []).map(o => Object.assign({}, o, { cvRmse: o.cv * (cfg.boxcox?1:s0) })), cvDen: cvNormal.value, cvFolds: r.cvFolds,
           cvRmse: r.cv * (cfg.boxcox?1:s0), score: scores(sy, sub(r.pred), sp, sbd, cfg.norm, cfg.qlo, cfg.qhi), resid: { lo: bd.rlo, hi: bd.rhi, n: cres.length },
-          scoreAll: pick ? scores(y, r.pred, persAll, bd, cfg.norm, cfg.qlo, cfg.qhi) : undefined, night: night ? night.reduce((a, b) => a + b, 0) : 0,
+          scoreAll: solPick ? scores(subM(y), subM(r.pred), subM(persAll), bandM(bd), cfg.norm, cfg.qlo, cfg.qhi) : undefined, night: night ? night.reduce((a, b) => a + b, 0) : 0,
           interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null, fitted: exportState(id, r.fittedState), bandOffsets: bd0.offsets, ...(r.boxcox?{boxcox:r.boxcox}:{}) }; // fitted parameters (2026-12-02, Cyril: rerun outside FrugalCast); forecasts unchanged
       }
       H.persistence = scores(sy, sp, sp, band(sp, [0], cfg.qlo, cfg.qhi, v => v, 'gaussian'), cfg.norm, cfg.qlo, cfg.qhi);

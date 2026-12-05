@@ -53,9 +53,14 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | `interval.perPhase` | true (default) / false | Conformal ranks of errors at the same phase of the period. Width can vary with phase. Needs a period. Fewer than 20 errors or insufficient ranks for the bounds/99 centiles trigger a reported fallback to global errors. Climatology always uses a global interval. |
 | `prep` | none, center, standard, profile | Centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs `period` ≥ 2). Outputs come back in the original units. Persistence and climatology use the raw series with profile removal; their forecasts are unchanged after reversing centring or scaling. |
 | `boxcox` | true, false (default false) | Since 1.7.1. Box-Cox power on the raw series before `prep`, (y^λ − 1)/λ or log y. λ is chosen by maximum likelihood on the learning series (grid −2 to 2, step 0.01). Needs every value > 0: otherwise the job is refused, no shift is added. Every forecast, centile and limit is sent back to the original units; the forecast is then the median, not the mean. |
+| `filledTest` | array of whole numbers (since 1.8.0) | Positions (0 = first value) of the test values that were filled, not measured. They stay in the series as inputs, but they are left out of every score, the Wilcoxon test and the diagnostic plots. Written by Save file after Fill or Import. |
+| `filledLearn` | array of whole numbers (since 1.8.0) | Positions of the filled learning values (information only: they are used for fitting like the others). |
+| `fillRule` | string (since 1.8.0) | The filling rule used, for the record. |
+| `dates` | object (optional) | With included series, `learn` and `forecast` hold one original timestamp per value (or null for an undated series). Open file restores date;value lines at full numeric precision. A settings-only save/link omits this field. |
+| `importProvenance` | object (optional) | With included series, retains source and data licence, selection/aggregation, counts, filled indices and original donor positions/dates. It survives save/reopen, including when only learning values were filled. Omitted from settings-only files/links. Editing either data box invalidates this provenance. |
 | `boxcoxLambda` | number, written by Save file | The λ found when the file was saved. Information only: on opening, λ is estimated again from the series, not imposed. |
 | `norm` | mean, sd, none | Divisor of the normalized errors (nRMSE, nMAE…). Normalized errors are fractions: 0.22, not 22 %. |
-| `clip` | true (default) / false | Set forecasts and limits below 0 to 0, when the learning series has no negative value. For GHI, GTI or PV, keep every hour (a regular grid is needed) and see `solar`. |
+| `clip` | omitted = on for a solar series (`solar` set), off otherwise (1.8.0; it was always on before) / true / false | Set forecasts and limits below 0 to 0, when the learning series has no negative value. With `solar` set and clip on, negative measured values of both series are first set to 0 (night offset of pyranometers); the result gives their number in `clippedMeasurements: {learn, test}`. Without `solar`, measurements are never changed. The page uses the same rule: the box is off by default and ticked with Solar series. |
 | `label` | text | Shown above the data. |
 | `solar` | `{scoreOn, cvOn, night, lat, lon, start, startTest, stamp}` or null | Nonnegative solar series (GHI, GTI, PV). `night` sets the night rule (protocol § 5). `"sun"`: night = sun below the horizon at the start, centre and end of the step, from `lat` and `lon` (degrees, north and east positive), `start` (UTC time of the first learning value), `startTest` (UTC time of the first test value, needed when it was taken later) and `stamp` (`start` (default), `centre` or `end` of the step); known in advance, so causal. `"observed"` (default when `night` is absent): where the observed target is 0, the forecast, its limits and its centiles are written as 0, and so is the persistence reference: **not causal**, a retrospective view. `"none"`: forecasts kept as computed. `scoreOn: "day"` (default) evaluates daytime targets only: sun higher than 5° with `"sun"`, positive observed targets otherwise. `"all"` evaluates all observed targets. Scores on positive targets do not depend on this rule; `"all"` includes the zeroed night and is optimistic. `cvOn: "day"` uses positive validation targets and skips empty folds in the selection mean, falling back to all targets if no fold qualifies. `cvOn: "all"` is the default. Intervals use the validation errors of folds 2 to 4; the global group (used without phases, by climatology and by phases with too few errors) keeps only the errors of daytime targets, or all of them when there is none. Preserve the regular time grid. |
 
@@ -164,17 +169,17 @@ The other fields: `score` holds all the metric keys: rmse, nrmse, mae, nmae, mbe
 - **Classical:** ar, arma, par, holtwinters, theta, complexar, knn.
 - **ELMs:** elm, elmols, elmrr, elmtik, elmen, elmmae, elml3, elmlp, elmhuber, elmm, elmlogmse, elmboxcox, elmglm, elmcorr.
 
-Models that cannot run on a series (no period, negative values) are set aside, with the reason in `skipped`.
+Models that cannot run on a series (no period, negative values, or since 1.8.0 no finite fit at all, for instance a GLM after a Box-Cox power of 2) are set aside, with the reason in `skipped`; the other models still run. When test values were filled (`filledTest`), the results hold `filled` = { `test` (count), `testShare`, `byHorizon`: [{ `h`, `excluded`, `scored` }] }.
 
 ## 5. Beyond the page
 
-The page is meant to be used by a person, with up to 50,000 values in a job. For automated or larger work (no fixed size limit, the available models, several horizons, saved models, forecasts of the future, scheduled runs), use **FrugalCast Local**, the Windows kit with a free personal key (in preparation).
+The page is meant to be used by a person, with up to 50,000 values in a job and at least max(200, 3 × the longest input window + horizon + 50) learning values (the engine's own check). For automated or larger work (no fixed size limit, the available models, several horizons, saved models, forecasts of the future, scheduled runs), use **FrugalCast Local**, the Windows kit with a free personal key (in preparation).
 
 ## 6. Cite and licence
 
 The tool is free for research, teaching and any non-commercial use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.8.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
 
 Cite the papers of the models you use as well. After a job opened from a file or a link, the page offers a `.bib` file with the papers of the four models.
 
@@ -249,3 +254,8 @@ The test series contains observed values so the page can compute scores.
 
 The Kragujevac GHI example has its UTC start time, 2023-09-01T00:00Z, so `annual: true` can be used with it.
 The active annual option is shown beside the checkbox. PAR still needs five years of learning data for its annual mode.
+
+
+### Variable names and source units
+
+`variableInfo` is optional descriptive metadata saved with the series (name, label, unit, unitLabel, description). It changes no data or model setting. NetCDF units are read from the variable `units` attribute; if absent, the page says that the file supplies no unit. UCI Bike Sharing temperature, feels-like temperature and wind speed are labelled as normalized, not converted. Settings-only exports omit this metadata.

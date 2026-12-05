@@ -1,0 +1,91 @@
+{
+  "bugs": {
+    "url": "https://github.com/image-js/iobuffer/issues"
+  },
+  "dist": {
+    "shasum": "e550d671384362d541b5a23e1a81ed46ecab36d8",
+    "tarball": "https://registry.npmjs.org/iobuffer/-/iobuffer-6.0.1.tgz",
+    "fileCount": 13,
+    "integrity": "sha512-SZWYkWNfjIXIBYSDpXDYIgshqtbOPsi4lviawAEceR1Kqk+sHDlcQjWrzNQsii80AyBY0q5c8HCTNjqo74ul+Q==",
+    "signatures": [
+      {
+        "sig": "MEUCIQD/ZicBC2C/Cs1OP8otNwkeAQ/6E8LQg9pa2rkdXVviPQIgc0lFdJYJ92gmMfC6+9cfi7w/8ORh02gIBKtSx8qhwo0=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 70697
+  },
+  "name": "iobuffer",
+  "type": "module",
+  "author": {
+    "name": "Micha\u00ebl Zasso"
+  },
+  "exports": {
+    ".": "./lib/iobuffer.js"
+  },
+  "gitHead": "fe647f74599fca27a7812bdc48a4053ef808a71c",
+  "license": "MIT",
+  "scripts": {
+    "tsc": "npm run clean && npm run tsc-build",
+    "test": "npm run test-only && npm run check-types && npm run eslint && npm run prettier",
+    "clean": "rimraf coverage lib",
+    "eslint": "eslint .",
+    "prepack": "npm run tsc",
+    "prettier": "prettier --check .",
+    "test-only": "vitest run --coverage",
+    "tsc-build": "tsc --project tsconfig.build.json",
+    "eslint-fix": "eslint . --fix",
+    "check-types": "tsc --noEmit",
+    "prettier-write": "prettier --write ."
+  },
+  "_npmUser": {
+    "name": "cheminfo-bot",
+    "email": "bot+npm-cheminfo@zakodium.com"
+  },
+  "homepage": "https://image-js.github.io/iobuffer/",
+  "repository": {
+    "url": "git+https://github.com/image-js/iobuffer.git",
+    "type": "git"
+  },
+  "_npmVersion": "10.9.3",
+  "description": "Read and write binary data on ArrayBuffers",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "lpatiny",
+      "email": "luc@patiny.com"
+    },
+    {
+      "name": "stropitek",
+      "email": "kostro.d@gmail.com"
+    },
+    {
+      "name": "targos",
+      "email": "npm@secmail.targos.dev"
+    },
+    {
+      "name": "cheminfo-bot",
+      "email": "bot+npm-cheminfo@zakodium.com"
+    }
+  ],
+  "_nodeVersion": "22.18.0",
+  "dependencies": {},
+  "_hasShrinkwrap": false,
+  "devDependencies": {
+    "eslint": "^9.33.0",
+    "rimraf": "^6.0.1",
+    "vitest": "^3.2.4",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.2",
+    "@types/node": "^24.2.1",
+    "@zakodium/tsconfig": "^1.0.2",
+    "@vitest/coverage-v8": "^3.2.4",
+    "eslint-config-cheminfo-typescript": "^19.0.0"
+  },
+  "_npmOperationalInternal": {
+    "tmp": "tmp/iobuffer_6.0.1_1755098510667_0.38276295380586034",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "iobuffer@6.0.1",
+  "version": "6.0.1"
+}

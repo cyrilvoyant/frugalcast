@@ -1,0 +1,44 @@
+Prototype data
+
+ESMAP-QUE.nc (Quetta, Pakistan), 699505 bytes.
+SHA-256: 6abdcf64ef794e86fc7dec8fcd2e195fe833ad5d208f855b1ec8aa5f1f659f7c
+Licence: Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+Source: https://energydata.info/dataset/pakistan-solar-radiation-measurement-data
+Original data: World Bank, via ENERGYDATA.info; project funded by the Energy Sector
+Management Assistance Program (ESMAP). Institution in file: Balochistan University
+of Information Technology, Engineering and Management Sciences.
+NetCDF preparation/hosting: Webservice-Energy / Mines Paris PSL; Lionel Menard,
+Raphael Jolivet, Yves-Marie Saint-Drenan and Philippe Blanc, as credited in the file.
+Processing reference: https://hal.science/hal-03811628
+The bundled source file is unchanged. Selection, hourly aggregation and filling
+are operations of this prototype, disclosed in the preview and its export.
+The data retain CC BY 4.0; the FrugalCast software licence does not replace it.
+
+Third-party components
+
+h5wasm 0.10.3: NIST permission statement and HDF5 notices.
+The full unmodified notices are in vendor/h5wasm/LICENSE.txt.
+Source: https://github.com/usnistgov/h5wasm
+Browser distribution is unchanged and loaded only when an HDF5 file is opened.
+
+netcdfjs 4.0.0: MIT, full notice in vendor/netcdfjs/LICENSE.
+Source: https://github.com/cheminfo/netcdfjs
+One browser import specifier in lib/parser.js was changed on 2026-12-04 from the
+bare package name iobuffer to the vendored relative path. No parsing code changed.
+
+iobuffer 6.0.1: MIT, full notice in vendor/iobuffer/LICENSE.
+Source: https://github.com/cheminfo/iobuffer
+
+Pinned package metadata and distribution integrity are recorded in each vendor
+directory. These dependencies retain their own licences and are not relicensed
+under FrugalCast's Noncommercial licence.
+
+bike-day.csv (Capital Bikeshare daily rentals, Washington D.C., 2011–2012), 57569 bytes.
+SHA-256: a6bcf826782d3c0fbfdcbeead17cd0884185a0dafe8ff10cd48a874ee7ba18be
+Source: UCI Machine Learning Repository, Bike Sharing dataset, https://doi.org/10.24432/C5W894
+Licence: Creative Commons Attribution 4.0. File unchanged.
+
+FrugalCast 1.8.0 integration (2026-12-04): files copied from the review prototype into
+site/import/. Only change to the copied logic: prepareSeries accepts an optional maxLimit
+(default 20,000, unchanged for the import window) so that FCFill.fillDated can grid page
+series of up to 50,000 slots. Window markup/UI: import-glue.js, import.css; fcfill.mjs.

@@ -146,17 +146,19 @@
 
   // preparation and the way back to the units of the series (common to every model except the references)
   function preparation(prep, cfg, nonneg, solar) {
+    const clipEnabled = cfg.clip ?? !!cfg.solar;
     const out = { method: cfg.prep || 'none', mean: prep?.mean ?? 0, sd: prep?.sd ?? 1, profile: prep?.profile ? arr(prep.profile) : null,
       forward: cfg.prep === 'profile' ? 'y(j) = series(j) - profile[j mod T]' : 'y(j) = (series(j) - mean) / sd',
       back: cfg.prep === 'profile' ? 'forecast = y_hat + profile[(t + h) mod T]' : 'forecast = y_hat sd + mean',
-      clip: cfg.clip !== false ? { prepared: prep?.preparedNonneg ? 'y_hat below 0 is set to 0 (the prepared learning series has no negative value)' : 'none on y_hat (the prepared learning series has negative values)',
+      clip: clipEnabled ? { prepared: prep?.preparedNonneg ? 'y_hat below 0 is set to 0 (the prepared learning series has no negative value)' : 'none on y_hat (the prepared learning series has negative values)',
         series: nonneg ? 'after the way back, values below 0 are set to 0 (the learning series has no negative value)' : 'none after the way back (the learning series has negative values)' } : 'no clipping',
+      measurementClipping: cfg.solar && clipEnabled ? { formula: 'max(0, original observation)', stage: 'before Box-Cox and preparation', series: 'learning and test', source: 'settings.learn and settings.forecast retain the original observations' } : null,
       learningTrimmedCount: prep?.learningTrimmed || 0,
       learningTrimmed: prep?.learningTrimmed ? `the last ${prep.learningTrimmed} learning values are not used (test series taken later, whole periods kept)` : null,
       night: solar ? 'solar series: at night the forecast and both limits are 0 (' + (solar.night || 'rule') + ')' : null,
       references: cfg.prep === 'profile' ? 'persistence and climatology use the series as it is (no profile removed, no way back)' : 'persistence and climatology go through the same preparation and way back as the other models (same forecast as on the plain series)',
       unit: 'mean and profile in the units of the series; sd in the units of the series (y is then dimensionless)' };
-    if(prep?.boxcox){out.boxcox=prep.boxcox;out.boxcoxLambda=prep.boxcox.boxcoxLambda;out.order=prep.boxcox.order;out.forward='Canonical Box-Cox on raw values, then '+out.forward;out.back=out.back+' in Box-Cox units, then inverse Box-Cox, then optional clipping in original units';out.clip=cfg.clip!==false?{prepared:'none with global Box-Cox',series:nonneg?'after inverse Box-Cox, values below 0 are set to 0':'none'}:'no clipping';out.references=cfg.prep==='profile'?'references use the Box-Cox series before profile removal':'references use the same Box-Cox preparation';out.unit='mean, profile and sd refer to Box-Cox transformed values; predictions and limits are exported in original units';} return out;
+    if(prep?.boxcox){out.boxcox=prep.boxcox;out.boxcoxLambda=prep.boxcox.boxcoxLambda;out.order=prep.boxcox.order;out.forward='Canonical Box-Cox on raw values, then '+out.forward;out.back=out.back+' in Box-Cox units, then inverse Box-Cox, then optional clipping in original units';out.clip=clipEnabled?{prepared:'none with global Box-Cox',series:nonneg?'after inverse Box-Cox, values below 0 are set to 0':'none'}:'no clipping';out.references=cfg.prep==='profile'?'references use the Box-Cox series before profile removal':'references use the same Box-Cox preparation';out.unit='mean, profile and sd refer to Box-Cox transformed values; predictions and limits are exported in original units';} return out;
   }
   function intervals(m, cfg) {
     const out = { formula: cfg.T >= 2 && cfg.bandPhase !== false ? 'lower = clip(forecast + lo[k]), upper = clip(forecast + hi[k]), k = (t + h) mod T' : 'lower = clip(forecast + lo), upper = clip(forecast + hi)',

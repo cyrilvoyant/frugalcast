@@ -26,6 +26,14 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.8.0
+
+- Import window for .csv and NetCDF (.nc) files, from the computer or a web address, read in the browser: share of invalid values, gap filling, at most the last 20,000 time steps, split into learning and test series (default 50 %, test starting at midnight UTC).
+- One rule to fill gaps and missing values (page and import): fewer than 3 steps, the last measured value; longer gaps, the same UTC time the day before, or the same date, ISO week or month the year before. Filled test values are never scored.
+- Variable names and source units shown; NetCDF units come from the file, none is invented.
+- Clip off by default, ticked with Solar series (then negative measurements are also set to 0). Minimum learning length max(200, 3 × longest input window + h + 50). Default period from the dates (day, or year for daily and weekly data, or none).
+- A model with no finite fit is set aside; the other models still run. 17 examples grouped by type.
+
 ## What is new in 1.7.1
 
 - Optional Box-Cox power in Before modelling (Box and Cox 1964), only when every value is > 0, with no shift. Lambda is chosen by maximum likelihood on the learning series (grid -2 to 2 by 0.01) and shown on the page and in saved files. Forecasts, centiles and limits go back to the original units. Unticked, every forecast, interval and metric is the same as 1.7.0.
@@ -130,6 +138,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.7.1) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.8.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

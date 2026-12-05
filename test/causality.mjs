@@ -103,9 +103,11 @@ test('future test observations cannot change the first ELM GCV test forecast', (
   assert.equal(engine.run(job).horizons[0].models.elm.pred[0], first);
 });
 
-test('clipping can be switched off and never censors signed training series', () => {
+test('clipping is off by default, can be switched on, and never censors signed training series', () => {
   const job = makeJob(1, 'none', 'persistence');
   job.test[0] = -8;
+  assert.equal(engine.run(job).horizons[0].models.persistence.pred[1], -8); // 1.8.0: no clip by default (no solar)
+  job.cfg.clip = true;
   const clipped = engine.run(job).horizons[0].models.persistence;
   assert.equal(clipped.pred[1], 0);
   assert.ok(clipped.lo.every(value => value >= 0));
@@ -126,4 +128,15 @@ test('PAR annual reports why a full year per fold is unavailable', () => {
   assert.match(result.skipped[0].why, /one year in every cross-validation fit/);
   assert.ok(result.skipped[0].why.includes((5 * 365 * job.cfg.T).toLocaleString('en')));
   assert.match(result.skipped[0].why, /untick "annual"/);
+});
+
+test('1.8.0: one clip rule for page and API (off by default, on with solar, measurements clipped only for solar)', () => {
+  const E = engine;
+  const j = { train: [1, -2, 3], test: [-4, 5], cfg: { solar: { night: 'none' } } };
+  const r = E.clipMeasurements(j);
+  assert.deepEqual(r.clipped, { learn: 1, test: 1 });
+  assert.deepEqual(r.job.train, [1, 0, 3]); assert.deepEqual(r.job.test, [0, 5]);
+  assert.equal(j.train[1], -2); // the caller's series are not changed
+  assert.equal(E.clipMeasurements({ ...j, cfg: { solar: { night: 'none' }, clip: false } }).clipped, null);
+  assert.equal(E.clipMeasurements({ ...j, cfg: { clip: true } }).clipped, null); // no solar: measurements never changed
 });

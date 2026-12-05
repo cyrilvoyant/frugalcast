@@ -35,10 +35,11 @@ test('legacy example-job file and all seven data files are byte-for-byte unchang
  assert.equal(job.annual,false);assert.equal(job.period,24);
  assert.equal(Object.hasOwn(job,'test'),false);assert.equal(Object.hasOwn(job,'training'),false);
 });
-test('example list keeps the seven example series (the dated GHI view was removed in 1.7.1)',()=>{
+test('example list: seventeen series grouped by type (1.8.0 adds ten: COVID admissions, Quetta GHI and T2, bikes, respiration, deaths, retail, CPI, industrial production, online sales)',()=>{
  const sel=html.match(/<select id="exsel"[\s\S]*?<\/select>/)[0];
+ assert.deepEqual([...sel.matchAll(/<optgroup label="([^"]+)"/g)].map(m=>m[1]),['Energy','Weather','Mobility','Health','Economy','Commerce','Nature','Finance']);
  const values=[...sel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(values,['ghi','gti','dkasc','edf','sunspots','eurusd','us10y']);
+ assert.deepEqual(values,['ghi','quetta-ghi','gti','dkasc','edf','quetta-t2','bike','covid-idf','deaths-ew','bidmc','retail-uk','cpi-us','ip-us','online-retail','sunspots','eurusd','us10y']);
  assert.match(sel,/<option value="ghi" selected>/);
 });
 test('annual checkbox has a visible active state and a live explanation',()=>{

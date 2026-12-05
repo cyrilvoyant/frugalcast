@@ -213,6 +213,10 @@ def check(path):
     trim = R['preparation'].get('learningTrimmedCount', 0)
     learn = st['learn'][:-trim] if trim else st['learn']
     raw = np.array(learn + st['forecast'], float); Ntr = len(learn); N = len(raw); ts = R['issue']
+    # Solar measurement clipping precedes every preparation, as declared in the export.
+    # The settings keep the original values; do not silently substitute different input data.
+    if cfg.get('solar') and cfg.get('clip', bool(cfg.get('solar'))):
+        raw = np.maximum(raw, 0)
     pr = R['preparation']; prof = np.array(pr['profile']) if pr['profile'] else None
     original_raw = raw.copy(); bc = pr.get('boxcox'); lam = bc['boxcoxLambda'] if bc else None
     if bc: raw = boxcox_forward(raw, lam)
