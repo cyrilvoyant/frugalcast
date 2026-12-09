@@ -25,7 +25,7 @@ test('annual preset rejects incomplete learning years or invalid time origins',(
 });
 test('human input labels change while data element ids remain stable',()=>{
  assert.match(html,/<label for="learn"><b>Learning series<\/b><\/label>/);
- assert.match(html,/<label for="fore"><b>Test series \(forecast and scored\)<\/b><\/label>/);
+ assert.match(html,/<label for="fore"><b>Test \(observed\)<\/b><\/label>/); // 1.9.0 (L2): "Test (observed)"
  for(const name of ['index.html','app.js','engine.js','protocol.html','API.md','llms.txt'])assert.ok(!/series to forecast/i.test(fs.readFileSync(path.join(SITE,name),'utf8')),name);
 });
 test('legacy example-job file and all seven data files are byte-for-byte unchanged',()=>{

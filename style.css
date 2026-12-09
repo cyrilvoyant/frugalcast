@@ -314,3 +314,36 @@ details.sec>div{max-width:1120px}
 /* Variable meaning and source unit: visible, same typeface as the page. */
 .series-info{margin:.65rem 0 1rem;line-height:1.55;font-size:.95rem;color:var(--ink,#172536)}
 .series-info[hidden]{display:none}
+
+/* Isolated UI prototype: temporal controls stop at the end of the fan charts. */
+.time-views{position:relative}.plot-controls{position:sticky;top:8px;z-index:20;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0;box-shadow:0 2px 6px #17253612}.plot-controls h3{margin:0}.plot-controls .toolbar{margin:0 0 8px}.window-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.window-tools label{display:flex;align-items:center;gap:6px}.window-tools input{width:85px;padding:5px}.plot-controls .slider{margin:8px 0 0}.plot-controls #plotStatus:empty{display:none}.fc-brush{position:absolute;background:#07569a18;outline:1px solid #07569a;pointer-events:none;z-index:3}.plot-export{display:flex;justify-content:flex-end;gap:6px}.diagnostic-card .toolbar h4{margin:0}.diagnostic-card .toolbar{gap:6px;flex-wrap:wrap}@media(max-width:600px){.plot-controls{top:0;padding:8px}.plot-controls .pmsel{gap:4px}.plot-controls .pmsel label{font-size:12px}.window-tools{gap:4px}.window-tools .hint{width:100%}.plot-controls .slider{flex-wrap:wrap}.plot-controls .slider input{min-width:120px}.plot-controls #winlab{width:100%}}
+
+.report-dialog{width:min(1100px,98vw);max-width:98vw;height:94vh;max-height:94vh;padding:12px;border:1px solid var(--line);border-radius:8px}.report-dialog::backdrop{background:#17253666}.report-dialog .toolbar{margin:0 0 8px}.report-dialog .toolbar h2{margin:0;font-size:18px}.report-dialog iframe{display:block;width:100%;height:calc(100% - 52px);border:0;background:#edf1f5}
+
+.figure-export{position:relative;display:inline-block;margin-left:auto}.figure-export summary{display:flex;align-items:center;justify-content:center;list-style:none;padding:6px;border:1px solid var(--line);border-radius:5px;color:#07569a;cursor:pointer;background:#fff}.figure-export summary::-webkit-details-marker{display:none}.figure-export summary:focus-visible{outline:2px solid #07569a;outline-offset:2px}.figure-export [role=menu]{position:absolute;right:0;top:calc(100% + 4px);display:flex;gap:4px;padding:5px;background:#fff;box-shadow:0 3px 12px #17253622;border:1px solid var(--line);border-radius:5px;z-index:40}.figure-export [role=menuitem]{font:inherit;padding:5px 10px;background:#fff;color:#07569a;border:0;cursor:pointer}.figure-export [role=menuitem]:focus-visible{outline:2px solid #07569a}
+
+.inspect-inputs{margin:14px 0}.inspect-inputs>summary{cursor:pointer;font-weight:600;color:var(--ink,#16283a)}.inspect-inputs .toolbar{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.inspect-inputs .toolbar label{display:flex;flex-direction:column;gap:4px;max-width:100%}.inspect-inputs select{max-width:100%}.inspect-inputs figure{min-width:0;margin:8px 0}.inspect-inputs canvas{width:100%;display:block}.inspect-inputs input[type=range]{width:100%}.inspect-inputs figcaption{font-weight:600}.inspect-inputs summary{font-weight:700;cursor:pointer}
+
+/* 1.9.0: Inspect model inputs, step-by-step table */
+.inspect-inputs .seg{display:inline-flex;align-items:stretch;border:1px solid #07569a;border-radius:8px;overflow:hidden;background:#fff}.inspect-inputs .seg label{position:relative;display:flex;flex-direction:row!important;align-items:center;justify-content:center;margin:0;padding:6px 14px;cursor:pointer;font-size:.92em;color:#07569a;line-height:1.2}.inspect-inputs .seg label+label{border-left:1px solid #07569a}
+.inspect-inputs .seg label:has(input:checked){background:#07569a;color:#fff}.inspect-inputs .seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}.inspect-inputs .seg label:has(input:focus-visible){outline:2px solid #e0a030;outline-offset:-3px}
+#contactAuthor.contact{display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1.2}.contact .contact-mail{font-size:.74em;font-weight:400;opacity:.85;white-space:nowrap}
+.inspect-inputs .tnav{display:flex;align-items:center;gap:6px;flex:1 1 260px;min-width:0}.inspect-inputs input[type=range][data-inspect=t]{flex:1 1 180px;min-width:80px;accent-color:#07569a}.inspect-inputs .tval{font-variant-numeric:tabular-nums;color:#46586a;font-size:.9em}
+.inspect-inputs .warn{color:#8a4b00;background:#fff6e5;border-left:3px solid #e0a030;padding:6px 10px;border-radius:4px}
+.inspect-wrap{position:relative;margin-top:8px}.inspect-scroll{overflow-x:auto;border:1px solid #dfe7ef;border-radius:10px;background:#fff}
+.inspect-copy{position:absolute;top:-26px;right:2px;border:0;background:transparent;color:#6b7c8d;padding:3px;border-radius:4px;cursor:pointer;line-height:0}.inspect-copy:hover,.inspect-copy:focus-visible{color:#07569a;background:#eef4fa}
+.inspect-table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:.88em;font-variant-numeric:tabular-nums}
+.inspect-table th,.inspect-table td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid #eef2f6}
+.inspect-table thead tr:first-child th{background:#f4f8fb;color:#21384f;font-weight:600;position:sticky;top:0}
+.inspect-table tr.weights th,.inspect-table tr.weights td{background:#fbf7ee;color:#7a5a12;font-style:italic;border-bottom:2px solid #e9dcc0}
+.inspect-table tbody th{color:#6b7c8d;font-weight:500;text-align:left}.inspect-table tbody tr.now td,.inspect-table tbody tr.now th{background:#eaf3fc;font-weight:600;color:#0b2f52}
+.inspect-table td.model{text-align:center;vertical-align:middle;background:#fff;border-left:1px solid #eef2f6;border-right:1px solid #eef2f6}
+.inspect-table .pill{display:inline-block;max-width:11em;padding:7px 12px;border-radius:12px;background:#07569a;color:#fff;font-weight:600;font-size:.9em;line-height:1.3;white-space:normal;text-align:center}
+.inspect-table td.out{color:#07569a;font-weight:600}.inspect-table td.obs{color:#21384f}
+.inspect-table td.model .arrow{display:inline-block;vertical-align:middle;color:#07569a;font-size:1.4em;line-height:1;margin:0 6px}.inspect-table td.model .pill{vertical-align:middle}
+
+/* 1.9.0 hidden unlock: a short glitch on the limit (no motion when the user asks for less) */
+.fc-glitch{display:inline-block;animation:fc-glitch .9s steps(2,end)}
+@keyframes fc-glitch{0%{text-shadow:2px 0 #e0305a,-2px 0 #07a0c3;transform:translate(0)}20%{transform:translate(-2px,1px)}40%{text-shadow:-2px 0 #e0305a,2px 0 #07a0c3;transform:translate(2px,-1px)}60%{transform:translate(-1px,0)}80%{text-shadow:1px 0 #e0305a,-1px 0 #07a0c3}100%{text-shadow:none;transform:none}}
+@media (prefers-reduced-motion:reduce){.fc-glitch{animation:none}}
+.fc-on{font-weight:700}.fc-star{color:#e0305a;margin-left:1px}

@@ -20,7 +20,7 @@
  }
  function csvPreamble(settings,byModel){
   const clean=v=>String(v??'').replace(/[\r\n]/g,' '),selection=settings.inputSelection||{method:'none'};
-  return ['# FrugalCast 1.7.1',`# reduction=${clean(selection.method)}, keep=${selection.method==='attention'?'n/a':clean(selection.keep)+'%'}, size=${clean(settings.inputSize)}, prepared=${clean(settings.prep||'none')}, rankedOn=prepared learning series`,...(settings.boxcox?[`# Box-Cox lambda (series)=${settings.boxcoxLambda}; raw Box-Cox -> preparation -> model -> undo preparation -> inverse Box-Cox -> clip in original units`]:[]),...Object.entries(byModel).map(([id,inputs])=>'# '+clean(id)+': '+JSON.stringify(inputs))].join('\n')+'\n';
+  return ['# FrugalCast 1.9.0',`# reduction=${clean(selection.method)}, keep=${selection.method==='attention'?'n/a':clean(selection.keep)+'%'}, size=${clean(settings.inputSize)}, prepared=${clean(settings.prep||'none')}, rankedOn=prepared learning series`,...(settings.boxcox?[`# Box-Cox lambda (series)=${settings.boxcoxLambda}; raw Box-Cox -> preparation -> model -> undo preparation -> inverse Box-Cox -> clip in original units`]:[]),...Object.entries(byModel).map(([id,inputs])=>'# '+clean(id)+': '+JSON.stringify(inputs))].join('\n')+'\n';
  }
  const api={normalize,csvPreamble};if(typeof module==='object'&&module.exports)module.exports=api;else root.FrugalCastInputs=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

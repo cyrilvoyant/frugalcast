@@ -11,6 +11,7 @@ const CASES = [
   ['edf', 'none', 'none', 1], ['edf', 'profile', 'attention', 6], ['edf', 'standard', 'pca', 1],
   ['ghi', 'center', 'mi', 1], ['ghi', 'none', 'attention', 24], ['eurusd', 'none', 'pacf', 1], ['eurusd', 'standard', 'attention', 1],
   ['edf', 'center', 'attention', 3, { annual: true, act: 'tanh', bandKind: 'gaussian', full: true }], ['edf', 'none', 'none', 2, { act: 'relu', bandAsym: false, bandPhase: false }],
+  ['edf', 'standard', 'none', 3, { weekly: true, annual: true, dayShift: 12, act: 'tanh' }], // 1.9.0 (Codex V-FINALE B2): first value at noon, week and year clocks
   ['ghi', 'none', 'attention', 1, { act: 'sine', full: true, solar: { scoreOn: 'day', cvOn: 'all', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' } }],
 ];
 const only = process.argv[3] ? process.argv[3].split(',') : null;

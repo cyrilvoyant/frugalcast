@@ -8,6 +8,8 @@ Free for research, teaching and any non-commercial use. Please cite it (see the 
 
 Page address (provisional): `https://frugalcast.cyrilvoyant.com/`
 
+The page writes this file for you: **Save file** downloads the JSON, **Share link** copies a link and **Open file** reads a saved file back. No code is needed.
+
 ## 1. The job
 
 ```json
@@ -31,15 +33,17 @@ Page address (provisional): `https://frugalcast.cyrilvoyant.com/`
 }
 ```
 
+**Test (observed)** is measured data used for evaluation, not a series of future forecasts. The historical JSON key `forecast` keeps this meaning and is still written by Save file and results exports. Input jobs also accept `test` as an alias, and `dates.test` as an alias for `dates.forecast`. If both names are present with different values, the job is refused before changing the page. Model output `models[id].forecast` still means the model predictions.
+
 Every field is optional. A **settings file** has no `learn` and no `forecast`: it sets the page and keeps the series already there. If you give the data, give both `learn` and `forecast`. Missing fields keep the value shown on the page.
 
 | Field | Values | Meaning |
 |---|---|---|
 | `learn` | array of numbers (or one string, one value per line) | Learning series: at most **50,000** values in a job file or link (10,000 when pasted by hand). Fits, choices of settings and intervals all come from it. |
-| `forecast` | array of numbers | Test series: at most **50,000** values in a job file or link (10,000 when pasted by hand). It follows `learn` directly, with the same time step. It supplies the observed targets for evaluation. At each forecast origin, test values already observed can also be used as inputs; future values are not used. |
+| `forecast` | array of numbers | Test (observed): at most **50,000** values in a job file or link (10,000 when pasted by hand). It follows `learn` directly, with the same time step. It supplies the observed targets for evaluation. At each forecast origin, test values already observed can also be used as inputs; future values are not used. |
 | `period` | whole number of steps, or `"none"` | Steps per period (24 for hourly data with a daily cycle). `"none"`: no clock inputs; cyclic models are set aside. |
-| `weekly` | true / false | Day of the week (1 to 7, counted from the first day of the learning series; sine and cosine) as two extra inputs of AR, kNN and the ELMs (needs a period of one day; the learning series holds whole weeks). |
-| `annual` | true / false | Day of the year (sine and cosine) as two extra inputs of AR, kNN and the ELMs; the PAR works on the gap to the average year (mean of each hour of each calendar day over the years; TMY in the paper, Eq. 6). Needs one period = one day and at least one year of learning data (5 for the PAR); a job that asks for it otherwise is refused. |
+| `weekly` | true / false | Day of the week (sine and cosine) as two extra inputs of AR, kNN and the ELMs (needs a period of one day). With dates, the day changes at the first sample after midnight on the written clock (UTC when the dates carry different offsets, as with summer time); the engine's `dayShift` records the whole sampling steps before the first value that day. Without dates, the day starts at the first learning value. Days are numbered relative to the first learning day. Across a declared gap, dated series must start at the same hour and weekday, written with the same UTC offset; without dates, both alignment boxes must be ticked. |
+| `annual` | true / false | Day of the year (sine and cosine) as two extra inputs of AR, kNN and the ELMs (days counted as for `weekly`, with the same `dayShift`); the PAR works on the gap to the average year (mean of each hour of each calendar day over the years; TMY in the paper, Eq. 6). Needs one period = one day and at least one year of learning data (5 for the PAR); a job that asks for it otherwise is refused. |
 | `horizon` | 1 to 100 | Lead time in steps (lags). |
 | `models` | exactly 4 ids | See § 4. |
 | `search` | `inputs`, `neurons`, `ridge`, `smooth`: true / false | Settings chosen by temporal cross-validation; `ridge: true` means λ of the ELM ridge by generalised cross-validation (GCV, Golub, Heath and Wahba 1979) in each fit. A searched setting cannot also be fixed. |
@@ -51,7 +55,7 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | `interval` | `{kind, coverage}` or `{kind, lower, upper}` | `kind`: conformal (default, non-parametric signed-error ranks, asymmetric) or gaussian (separate distributional assumption). [Conformal prediction explained](https://www.cyrilvoyant.com/tools/probabilistic-solar-forecasting/). `coverage` in % (10–99), or explicit `lower` and `upper` levels in % for asymmetric signed-error intervals. `coverage` uses balanced tail levels with the chosen mode (asymmetric by default). |
 | `interval.mode` | asymmetric (default), symmetric | Selects signed-error or absolute-error calibration. Saved and shared jobs record it explicitly. `mode: "symmetric"` uses `coverage`; explicit lower/upper levels require asymmetric mode. |
 | `interval.perPhase` | true (default) / false | Conformal ranks of errors at the same phase of the period. Width can vary with phase. Needs a period. Fewer than 20 errors or insufficient ranks for the bounds/99 centiles trigger a reported fallback to global errors. Climatology always uses a global interval. |
-| `prep` | none, center, standard, profile | Centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs `period` ≥ 2). Outputs come back in the original units. Persistence and climatology use the raw series with profile removal; their forecasts are unchanged after reversing centring or scaling. |
+| `prep` | none, center, standard, profile (none when the field is absent; the page starts on standard since 1.9.0) | Centre, or centre and scale, the series, or remove its mean profile (mean of the learning values at each step of the period; needs `period` ≥ 2). Outputs come back in the original units. Persistence and climatology use the raw series with profile removal; their forecasts are unchanged after reversing centring or scaling. |
 | `boxcox` | true, false (default false) | Since 1.7.1. Box-Cox power on the raw series before `prep`, (y^λ − 1)/λ or log y. λ is chosen by maximum likelihood on the learning series (grid −2 to 2, step 0.01). Needs every value > 0: otherwise the job is refused, no shift is added. Every forecast, centile and limit is sent back to the original units; the forecast is then the median, not the mean. |
 | `filledTest` | array of whole numbers (since 1.8.0) | Positions (0 = first value) of the test values that were filled, not measured. They stay in the series as inputs, but they are left out of every score, the Wilcoxon test and the diagnostic plots. Written by Save file after Fill or Import. |
 | `filledLearn` | array of whole numbers (since 1.8.0) | Positions of the filled learning values (information only: they are used for fitting like the others). |
@@ -63,6 +67,13 @@ Every field is optional. A **settings file** has no `learn` and no `forecast`: i
 | `clip` | omitted = on for a solar series (`solar` set), off otherwise (1.8.0; it was always on before) / true / false | Set forecasts and limits below 0 to 0, when the learning series has no negative value. With `solar` set and clip on, negative measured values of both series are first set to 0 (night offset of pyranometers); the result gives their number in `clippedMeasurements: {learn, test}`. Without `solar`, measurements are never changed. The page uses the same rule: the box is off by default and ticked with Solar series. |
 | `label` | text | Shown above the data. |
 | `solar` | `{scoreOn, cvOn, night, lat, lon, start, startTest, stamp}` or null | Nonnegative solar series (GHI, GTI, PV). `night` sets the night rule (protocol § 5). `"sun"`: night = sun below the horizon at the start, centre and end of the step, from `lat` and `lon` (degrees, north and east positive), `start` (UTC time of the first learning value), `startTest` (UTC time of the first test value, needed when it was taken later) and `stamp` (`start` (default), `centre` or `end` of the step); known in advance, so causal. `"observed"` (default when `night` is absent): where the observed target is 0, the forecast, its limits and its centiles are written as 0, and so is the persistence reference: **not causal**, a retrospective view. `"none"`: forecasts kept as computed. `scoreOn: "day"` (default) evaluates daytime targets only: sun higher than 5° with `"sun"`, positive observed targets otherwise. `"all"` evaluates all observed targets. Scores on positive targets do not depend on this rule; `"all"` includes the zeroed night and is optimistic. `cvOn: "day"` uses positive validation targets and skips empty folds in the selection mean, falling back to all targets if no fold qualifies. `cvOn: "all"` is the default. Intervals use the validation errors of folds 2 to 4; the global group (used without phases, by climatology and by phases with too few errors) keeps only the errors of daytime targets, or all of them when there is none. Preserve the regular time grid. |
+
+
+### Learning/test split and temporal validation
+
+With pasted data, the two boxes define the split: earlier values in **Learning series**, later values in **Test (observed)**. There is no automatic split of pasted data. In Import, **Split by** offers **Share of the values** (Learning share 50 % by default) or **First test date** (UTC). The test is the end of the series. The share and slider are available as soon as the file is read, before **Check data**. The checked counts show any move to a midnight boundary. Each imported series is limited to 10,000 values; **Fit the split to 10,000 values per series** helps adjust the cut when necessary.
+
+Only the learning series enters expanding-window temporal cross-validation: five successive blocks, four folds. Fit blocks 1..i and validate block i+1. Fitting targets h steps ahead end before the first validation issue time (purged folds). Settings marked CV minimise mean validation RMSE; the ELM ridge parameter uses GCV within each fit. Intervals use out-of-fold errors from folds 2–4 (fold 1 is omitted). The test never enters fitting, setting selection or interval calibration; it provides the final scores.
 
 ## 2. Two ways to send it
 
@@ -179,7 +190,7 @@ The page is meant to be used by a person, with up to 50,000 values in a job and 
 
 The tool is free for research, teaching and any non-commercial use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.8.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.9.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions)
 
 Cite the papers of the models you use as well. After a job opened from a file or a link, the page offers a `.bib` file with the papers of the four models.
 
@@ -248,7 +259,7 @@ The six diagnostic plots are descriptive and add no export field. A model with |
 
 ## Input labels and the dated annual example
 
-The page calls the two inputs Learning series and Test series (forecast and scored).
+The page calls the two inputs Learning series and Test (observed).
 The JSON fields remain `learn` and `forecast`. Existing job files use the same format.
 The test series contains observed values so the page can compute scores.
 
@@ -259,3 +270,12 @@ The active annual option is shown beside the checkbox. PAR still needs five year
 ### Variable names and source units
 
 `variableInfo` is optional descriptive metadata saved with the series (name, label, unit, unitLabel, description). It changes no data or model setting. NetCDF units are read from the variable `units` attribute; if absent, the page says that the file supplies no unit. UCI Bike Sharing temperature, feels-like temperature and wind speed are labelled as normalized, not converted. Settings-only exports omit this metadata.
+
+
+### Two-file import
+
+Two files: learning, then test uses two independent file readers for one site. Choose the same quantity and units. Dates are checked on the learning grid; a later test is separate, and no date is inserted between the files. Units or positions that conflict are refused; missing metadata require explicit confirmation. Each file keeps at most 10,000 output values. Fill is the same rule as on the page; filled test targets are excluded from scores. Without dates, say whether the test follows directly.
+
+### Inspect model inputs
+
+After a completed Run, the collapsed panel shows, step by step, what each of the 31 models receives and returns. Nothing is calculated until the panel is opened. Choose a model, the learning or test series and a time t (slider or arrows): a table gives the real inputs at t and at the 5 previous issue times, after preparation, scaling, PCA or attention and with the clock inputs; a row gives the weight of each input, then the model, its forecast and the observed value. For the linear models (persistences, climatologies, CLIPER, BLEND, smart persistence, ES, ARTU, Theta, Holt-Winters states, AR, PAR, ARMA, complex AR), constant + sum of weight x input rebuilds the forecast exactly. For ELMs the row gives the mean path weight of each input, (s/n) sum_i W_ik beta_i over the n neurons (random input weight x learned output weight x output scale): a structural summary, not an exact weight nor a sensitivity. kNN inputs have no weight. For ELM and kNN the note also gives R2, the share of the variance of their test forecasts that the best linear formula of the same inputs reproduces (how linear the model acts; not an accuracy score). Test rows show the forecasts of the Run; learning rows describe the final fit. A copy icon copies all rows (tab-separated). Inspection neither refits a model nor changes forecasts, scores or the JSON export; when settings change after the Run, the panel says so. Details: protocol, section Inspect model inputs.

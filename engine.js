@@ -299,7 +299,7 @@
   E.ACTIVATIONS = Object.keys(ACT);
 
   // ---------- context: joined series, samples, features ----------
-  /* cfg: {T, weekly, annual, horizons:[...], lbOpts:[...], nhOpts:[...], lamOpts:[...], ncand, act, qlo, qhi, norm, seed, folds} */
+  /* cfg: {T, weekly, annual, dayShift (1.9.0: first value's place in its day, in steps), horizons:[...], lbOpts:[...], nhOpts:[...], lamOpts:[...], ncand, act, qlo, qhi, norm, seed, folds} */
   E.context = function (train, test, cfg) {
     const S = Float64Array.from(train.concat(test)), Ntr = train.length, N = S.length;
     const nonneg = train.every(v => v >= 0);
@@ -420,8 +420,11 @@
     if (ctx.pos) j = ctx.pos(j);
     if (T >= 2 && c.hourly !== false) { const a = 2 * Math.PI * (j % T) / T; f.push(Math.sin(a), Math.cos(a)); }
     if (T < 2) return f; // non-periodic series: no time features
-    if (c.weekly) { const a = 2 * Math.PI * (Math.floor(j / T) % 7) / 7; f.push(Math.sin(a), Math.cos(a)); } // day of the week, 0 to 6 from the first day (Cyril, 2026-11-25: one value per day, not the hour in the week)
-    if (c.annual) { const d = Math.floor(j / T) % 365.25, a = 2 * Math.PI * d / 365.25; f.push(Math.sin(a), Math.cos(a)); }
+    // 1.9.0 (U2): cfg.dayShift = place of the first learning value in its day (in steps, 0 to T - 1, from the dates): the day
+    // changes at midnight, not at the hour of the first value. 0 without dates (the day starts at the first value).
+    const sh = Number.isInteger(c.dayShift) && c.dayShift > 0 && c.dayShift < T ? c.dayShift : 0;
+    if (c.weekly) { const a = 2 * Math.PI * (Math.floor((j + sh) / T) % 7) / 7; f.push(Math.sin(a), Math.cos(a)); } // day of the week, 0 to 6 from the first day (Cyril, 2026-11-25: one value per day, not the hour in the week)
+    if (c.annual) { const d = Math.floor((j + sh) / T) % 365, a = 2 * Math.PI * d / 365; /* 365 days, as the average year of PAR (Cyril, 2026-12-09) */ f.push(Math.sin(a), Math.cos(a)); }
     return f;
   }
   /* design rows for issue times `ts`: standardized lags (stats of the learning rows `trTs`) + time features of the target */
@@ -684,9 +687,10 @@
   E.kalpha = kalpha;
   M.artu = {
     name: 'ARTU (AR with tabulated coefficients)', family: 'Persistence', ref: BENCH,
-    fit: (ctx, h, ts) => { // Algorithm 5, R = 0.05: (alpha, K) from rho(h), rho(2h); y = S y(t) - P y(t-h) + (1 + P - S) mean
+    fit: (ctx, h, ts) => { // R = 0.05: (alpha, K) from rho(h), rho(2h); y = S y(t) - P y(t-h), no constant (Cyril, 2026-12-09):
+      // the series is centred only if the user asks (Before modelling: Centre and scale it by default), so the loss without it can be seen
       const S = ctx.S, x = fitSeries(ctx, ts, h), kb = mean(x), { K, alpha } = kalpha(acf(x, h), acf(x, 2 * h)), Su = alpha + K, P = alpha * K;
-      return fitted(t => Su * S[t] - P * (t - h >= 0 ? S[t - h] : kb) + (1 + P - Su) * kb, { Su, P, kb, alpha, K, rhoH: acf(x, h), rho2H: acf(x, 2 * h) });
+      return fitted(t => Su * S[t] - P * (t - h >= 0 ? S[t - h] : kb), { Su, P, kb, alpha, K, rhoH: acf(x, h), rho2H: acf(x, 2 * h) });
     },
   };
 
@@ -1321,7 +1325,7 @@
     const chosen = { inputs: best.LB }; if (f.theta !== undefined) chosen.theta = +(+f.theta).toFixed(4);
     if (ctx.cfg.pca && f.state && f.state.row && f.state.row.P) chosen['PCA components'] = f.state.row.k; // K of the 95 % PCA, shown next to the lags
     if (m === M.ar || (m===M.arma&&selection)) Object.assign(chosen, chosenInputDetails(ctx, h, f.state?.row));
-    return { tried: lbs.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, chosen, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, nparams: (selection ? (m===M.arma?selection.lags.length:f.state.row.k) : best.LB) + 1 + timeFeat(ctx, 0).length };
+    return { tried: lbs.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, chosen, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, nparams: (selection ? (m===M.arma?selection.lags.length:f.state.row.k) : best.LB) + 1 + (m === M.arma ? 0 : timeFeat(ctx, 0).length) }; // 1.9.0 (U4): ARMA rows hold no clock input
   }
 
   function elmParameters(m, cfg) {
@@ -1451,7 +1455,7 @@
         ? (p => p === 0.5 ? 0 : p < 0.5 ? -side(neg, 1 - 2 * p) : side(pos, 2 * p - 1))
         : (p => p === 0.5 ? 0 : (p < 0.5 ? -1 : 1) * rank(abs, Math.max(1, up((n + 1) * Math.abs(2 * p - 1)))));
       const cent = Array.from({ length: 99 }, (_, k) => Q((k + 1) / 100));
-      return { lo: Q(qlo), hi: Q(qhi), cent, Q, n, gm, gs, grms };
+      return { lo: Q(qlo), hi: Q(qhi), cent, Q, n, gm, gs, grms, npos: pos.length, nneg: neg.length };
     };
     const finite = g => Number.isFinite(g.lo) && Number.isFinite(g.hi) && g.cent.every(Number.isFinite);
     // gkeep (solar series, Cyril 2026-11-26): the GLOBAL group keeps only daytime errors (night zeros would narrow it);
@@ -1469,7 +1473,20 @@
       cph = ph.tph;
     }
     if (fallback.length) notes.phaseFallback = `${fallback.length} phase(s) use the global calibration errors: too few errors for the requested conformal ranks or the 99 centiles.`;
-    if (mode !== 'gaussian' && !finite(G)) notes.interval = 'Too few global calibration errors for a requested conformal rank: a limit or centile is unbounded. Infinite values are exported explicitly; some probabilistic scores can be infinite.';
+    const usesG = !tab || (fallback.length > 0 && (fb => Array.from(cph).some(q => fb.has(q)))(new Set(fallback))); // Codex review 2026-12-09: a forecast's phase really falls back on G
+    if (mode !== 'gaussian' && !finite(G) && usesG) { // 1.9.0 (step 1b): only when a forecast uses the global group;: say which side, how many errors and how many the rule needs (no number changes)
+      const need = c => { if (!(c < 1 - 1e-9)) return Infinity; /* at or within 1e-9 of level 0 % or 100 %: over 10^9 errors, or none */ let m = Math.max(1, Math.floor(c / (1 - c)) - 2); while (Math.max(1, up((m + 1) * c)) > m) m++; while (m > 1 && Math.max(1, up(m * c)) <= m - 1) m--; return m; }; // fewest errors for which the rank k = ceil((m+1)c) exists (k <= m), checked both ways; level 0 % or 100 %: none
+      const pct = p => `${(p * 100).toLocaleString('en', { maximumSignificantDigits: 15, maximumFractionDigits: 20 })} %`, s = (k, w) => `${k.toLocaleString('en')} ${w}${k === 1 ? '' : 's'}`, atLeast = (m, w) => Number.isFinite(m) ? `needs at least ${s(m, w)}` : 'is infinite for any realistic number of errors (level 0 % or 100 %, or within 0.00000005 % of them)', cnt = G.n.toLocaleString('en');
+      const loOff = !Number.isFinite(G.lo) || G.cent.slice(0, 49).some(v => !Number.isFinite(v)), hiOff = !Number.isFinite(G.hi) || G.cent.slice(50).some(v => !Number.isFinite(v)), parts = [];
+      const infC = (lo, hi) => G.cent.slice(lo, hi).filter(v => !Number.isFinite(v)).length; // infinite centiles sit at the ends (1 %, 2 %, ... or 99 %, 98 %, ...)
+      const what = (lim, p, k, lowSide) => [!Number.isFinite(lim) ? `the ${pct(p)} limit` : '', k ? (lowSide ? `the 1 %${k > 1 ? ` to ${k} %` : ''} centile${k > 1 ? 's' : ''}` : `the ${k > 1 ? `${100 - k} % to ` : ''}99 % centile${k > 1 ? 's' : ''}`) : ''].filter(Boolean).join(' and ');
+      const needs = (lim, p, m, k, c, w) => [!Number.isFinite(lim) ? `the ${pct(p)} limit ${atLeast(m, w)}` : '', k && !(!Number.isFinite(lim) && m === need(0.98)) ? `the ${c} centile needs at least ${s(need(0.98), w)}` : ''].filter(Boolean).join(', ');
+      if (mode === 'asymmetric') {
+        if (loOff) parts.push(`${what(G.lo, qlo, infC(0, 49), true)} = −∞: ${G.nneg.toLocaleString('en')} of ${cnt} calibration errors ${G.nneg === 1 ? 'is' : 'are'} negative (the forecast above the measure); ${needs(G.lo, qlo, need(1 - 2 * qlo), infC(0, 49), '1 %', 'negative error')}`);
+        if (hiOff) parts.push(`${what(G.hi, qhi, infC(50, 99), false)} = +∞: ${G.npos.toLocaleString('en')} of ${cnt} calibration errors ${G.npos === 1 ? 'is' : 'are'} positive (the forecast below the measure); ${needs(G.hi, qhi, need(2 * qhi - 1), infC(50, 99), '99 %', 'positive error')}`);
+      } else parts.push(`${[what(G.lo, qlo, infC(0, 49), true), what(G.hi, qhi, infC(50, 99), false)].filter(Boolean).join(' and ')} infinite: ${s(G.n, 'calibration error')}; ${[!Number.isFinite(G.lo) || !Number.isFinite(G.hi) ? `the ${pct(qlo)}–${pct(qhi)} limits ${atLeast(need(Math.abs(qhi - qlo)), 'calibration error').replace(/^needs /, 'need ').replace(/^is /, 'are ')}` : '', infC(0, 49) || infC(50, 99) ? `the 1 % and 99 % centiles need at least ${s(need(0.98), 'calibration error')}` : ''].filter(Boolean).join(', ')}`);
+      notes.interval = `Conformal interval: ${parts.join('; ')}. Infinite values are exported explicitly; some probabilistic scores can be infinite.`;
+    }
     const at = i => tab ? tab[cph[i]] : G, sc = scale || pred.map(() => 1);
     const value = (i, offset) => clip(pred[i] + (sc[i] === 0 ? 0 : offset * sc[i]));
     return { lo: pred.map((_, i) => value(i, at(i).lo)), hi: pred.map((_, i) => value(i, at(i).hi)),
@@ -1738,7 +1755,7 @@
     const filledT = new Uint8Array(Sorig.length); let nFilledTest = 0;
     for (const j of (Array.isArray(cfg.filledTest) ? cfg.filledTest : [])) if (Number.isInteger(j) && j >= 0 && j < job.test.length && !filledT[job.train.length + j]) { filledT[job.train.length + j] = 1; nFilledTest++; }
     if (nFilledTest) out.filled = { test: nFilledTest, testShare: nFilledTest / job.test.length, rule: 'filled test targets are left out of every score, paired test and diagnostic', byHorizon: [] };
-    if (cfg.gap && cfg.weekly && cfg.gapSameDay !== true) throw new Error('The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
+    if (cfg.gap && cfg.weekly && (cfg.gapSameWeekday !== undefined ? cfg.gapSameWeekday : cfg.gapSameDay) !== true) throw new Error(cfg.gapSameWeekday !== undefined ? 'The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the week and at the same hour (untick “weekly”).' : 'The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
     if (cfg.gap && cfg.annual && cfg.gapSameDay !== true) throw new Error('The test series was taken later: the day of the year can be used only when both series start on the same day of the year and at the same hour (confirm it, or untick “annual”).');
     let sol = null;
     if (cfg.solar) {
@@ -1894,6 +1911,13 @@
         let bd0=band(r.pred,cres,cfg.qlo,cfg.qhi,cfg.boxcox?(v=>v):clipO,cfg.bandKind,r.scale,ph,asymmetric,gkeep);
         if(ctx.boxcox){const lambda=ctx.boxcox.boxcoxLambda,back=inverseBoxcoxDistribution(r.pred,bd0,lambda,clipO);r.boxcox={boxcoxLambda:lambda,forecast:r.pred,counts:back.counts};r.pred=back.pred;bd0=back.band;bd0.calibration={...bd0.calibration,boxcoxLambda:lambda,space:r.scale?'fold Box-Cox errors divided by fold volatility':'OOF predictions and observations remapped using the final Box-Cox lambda',selectionUnits:'original'};}
         bd0.calibration = Object.assign({}, bd0.calibration, { folds: `${smp.folds.length - calFolds.length + 1} to ${smp.folds.length} of ${smp.folds.length}`, perPhase: !!ph });
+        if (bd0.notes && bd0.notes.interval) { // the note is about the calibration errors; the clip and the Box-Cox back-transform can make the exported side finite
+          const zero = i => !!(night && night[i]), fin = (a, k) => a.every((v, i) => zero(i) || Number.isFinite(v)) && (typeof bd0.cq !== 'function' || r.pred.every((_, i) => zero(i) || Number.isFinite(bd0.cq(i, k)))) /* S1 below sets night values to 0 */, loF = fin(bd0.lo, 0), hiF = fin(bd0.hi, 98);
+          const how = ctx.boxcox ? 'before the Box-Cox back-transform' : 'before clipping'; let t = bd0.notes.interval; if (loF) t = t.replace(' = −∞:', ` = −∞ ${how} (exported finite, at the bound):`); if (hiF) t = t.replace(' = +∞:', ` = +∞ ${how} (exported finite, at the bound):`);
+          if (loF || hiF) t = t.replace(' infinite: ', ` infinite ${how} (exported finite on ${loF && hiF ? 'both sides' : loF ? 'the lower side' : 'the upper side'}): `);
+          if (loF && hiF) t = t.replace(' Infinite values are exported explicitly; some probabilistic scores can be infinite.', '');
+          bd0.notes = Object.assign({}, bd0.notes, { interval: `${m.name}: ${t}` });
+        }
         if (m.globalBand && cfg.bandPhase) bd0.notes = Object.assign({}, bd0.notes, { globalBand: `${m.name}: a constant forecast, so one global interval (not per phase).` });
         if (hooks.capture) hooks.capture({ id, h, ctx, smp, r, bd: bd0 });
         // solar rule (S1): observed 0 → forecast, limits and centiles 0; the forecast distribution there is a point mass at 0

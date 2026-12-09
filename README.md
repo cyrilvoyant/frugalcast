@@ -26,6 +26,16 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
+## What is new in 1.9.0
+
+- Inspect model inputs, for all 31 models: at a chosen time t and the 5 previous times, the inputs the model really receives (after preparation, scaling, PCA or attention), their weights, the model, its forecast and the observed value. Linear models rebuild their forecast exactly; ELMs show the mean path weight of each input; ELM and kNN show an R² of how linear they act. Explained in the protocol.
+- ARTU has no constant term any more: y = (α+K) y(t) − αK y(t−h). Before modelling now starts on Centre and scale it for all models; choose Use the series as it is to see what it brings (centred, ARTU forecasts are the same as 1.8.0). A job file without "prep" still means the series as it is.
+- The annual clock inputs use a 365-day year, as the average year of PAR (was 365.25).
+- Fill the gaps on the page now gives the same values, dates and filled positions as the import window. Filled values stay marked through edits and saved jobs and are never copied into another gap; filled test values are never scored.
+- Clearer refusals that name the series and the line and change nothing; infinite interval limits are reported as not computable.
+- A printer icon on every figure exports it as PNG or SVG (current window kept). Printable reports: LIGHT (one A4 page) and FULL (all scores, figures, settings, tests, provenance, references), with a companion results JSON.
+- "Test (observed)" names the observed test values (old job files still open). Help on the train/test split and on the temporal cross-validation. Import of two files: learning, then test. Ask a question (address shown), Collaborate and Code links; 404 page. nMIL in the results table by default; the ELM search table is called Candidate search; plots and inspector open in the middle of the series.
+
 ## What is new in 1.8.0
 
 - Import window for .csv and NetCDF (.nc) files, from the computer or a web address, read in the browser: share of invalid values, gap filling, at most the last 20,000 time steps, split into learning and test series (default 50 %, test starting at midnight UTC).
@@ -138,6 +148,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.8.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.9.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

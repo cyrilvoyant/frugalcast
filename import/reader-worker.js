@@ -1,4 +1,4 @@
-if(typeof self.FrugalCastVariables==='undefined')importScripts('../variables.js?v=1.8.0');
+if(typeof self.FrugalCastVariables==='undefined')importScripts('../variables.js?v=1.9.0');
 const VF=self.FrugalCastVariables;
 let state=null,core=null;
 const plain=v=>{
@@ -13,7 +13,7 @@ async function smallHash(file){if(file.size>2000000)return null;const digest=awa
 async function openCSV(file,header,separator){
   if(file.size>32*1024*1024)throw Error('CSV files above 32 MiB are outside this prototype. Keep only the columns and period needed.');
   const {parseCSV}=await import('./csv-reader.mjs'),csv=parseCSV(await file.text(),{header,separator}),sha256=await smallHash(file);
-  const clocks=csv.names.flatMap((name,index)=>csv.rows.slice(0,100).some(row=>/^\d{4}-\d{2}(?:-\d{2}|$)/.test(row[index]?.trim()))?[{path:'csv:'+index,label:name,index}]:[]);
+  const clocks=csv.names.flatMap((name,index)=>csv.rows.slice(0,100).some(row=>/^\d{4}-\d{2}(?:-\d{2}|\s*(?:Z|[+-]\d{2}:?\d{2})?$)/i.test(row[index]?.trim()))?[{path:'csv:'+index,label:name,index}]:[]);
   clocks.push({path:'__none',label:'No dates · row order only'});
   const bike=sha256==='a6bcf826782d3c0fbfdcbeead17cd0884185a0dafe8ff10cd48a874ee7ba18be';
   state={file,format:'CSV',csv,sha256,clocks,global:bike?{id:'uci-bike-day',title:'Capital Bikeshare daily rentals',license:'https://creativecommons.org/licenses/by/4.0/',publisher_institution:'UCI Machine Learning Repository',metadata_link:'https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset'}:{title:file.name}};
@@ -34,7 +34,7 @@ function stationPosition(variables,global,readOne){
   return {lat:r4(lat),lon:r4(lon),from};
 }
 async function openFile(file,header=true,separator='auto'){
-  core ||= await import('./import-core.mjs?v=1.8.0');
+  core ||= await import('./import-core.mjs?v=1.9.0');
   if(/\.(csv|txt)$/i.test(file.name))return openCSV(file,header,separator);
   const magic=new Uint8Array(await file.slice(0,8).arrayBuffer());
   const hdf=magic[0]===137&&String.fromCharCode(...magic.slice(1,4))==='HDF';
@@ -140,14 +140,15 @@ function csvMetadata(timePath){
   // reveal any missing grid slots; an undated blank remains an explicit slot.
   const rows=hasDates?state.csv.rows.filter(row=>row.some(value=>value.trim())):state.csv.rows;
   const times=hasDates?rows.map(row=>core.parseDate(row[selected.index])):null;
-  const frequency=times?core.detectFrequency(times):{kind:'none'};
+  const offsetMs=hasDates?core.commonOffsetMs(rows.map(row=>row[selected.index])):0; // 1.9.0 (R6): calendar on the written dates
+  const frequency=times?core.detectFrequency(times.map(t=>t+offsetMs),offsetMs):{kind:'none'};
   const variables=state.csv.names.flatMap((name,index)=>index===selected.index?[]:[{path:String(index),...VF.csvField(name,state.global.id),columnName:name,shape:[rows.length],timeAxis:0,index,
     // Used only to propose a first variable: a numeric column that is not a station code or a calendar part.
     numeric:rows.slice(0,200).filter(row=>row[index]?.trim()).every(row=>Number.isFinite(Number(row[index].trim().replace(',','.'))))&&rows.slice(0,200).some(row=>row[index]?.trim()),
     calendar:/^(year|yr|month|mo|mnth|day|dy|day_of_month|doy|hour|hr|minute|min|second|sec|date|time|from|to|instant|index|id)$/i.test(name.trim())}]);
-  state.selection={rows,times,data:variables,clock:selected,n:rows.length};
+  state.selection={rows,times,data:variables,clock:selected,n:rows.length,offsetMs};
   return {timePath:selected.path,noDates:!hasDates,first:times?core.iso(times[0]):'',last:times?core.iso(times.at(-1)):'',
-    count:rows.length,stepMs:frequency.stepMs||0,variables};
+    count:rows.length,stepMs:frequency.stepMs||0,offsetMs,variables};
 }
 function bound(target,upper){
   const {time,clock,n}=state.selection;let lo=0,hi=n;
@@ -156,21 +157,32 @@ function bound(target,upper){
     if(t<target||(upper&&t===target))lo=mid+1;else hi=mid;
   }return lo;
 }
+// start and end as the window sends them (core.iso): years beyond 0000-9999 are written -000001 or +010000
+const readBound=s=>{const t=String(s);if(/^[+-]\d{6}-/.test(t)){const v=Date.parse(t);if(Number.isFinite(v))return v;}return core.parseDate(t);};
 function extract(settings){
+  const keep=2*(settings.maxSeries||10000); // 1.9.0: twice the page limit per series (10,000, or 50,000 after the hidden unlock)
+  // Pair mode keeps the start until the shared Fill decides whether the files follow.
+  // The one-file path calls exactly the original prepareSeries, with unchanged options.
+  const prepare=data=>{
+    if(!settings.pairMode)return core.prepareSeries(data);
+    const p=core.prepareSeries({...data,gridFrom:settings.gridFrom||null,keepLeading:true,allowSingle:true});
+    p.pairOriginalTimes=data.aggregationMinutes?p.times:data.times;
+    p.position=state.position||null;return p;
+  };
   if(state.format==='CSV'){
     const {rows,times,data}=state.selection,v=data.find(v=>v.path===settings.variable);if(!v)throw Error('Choose a CSV value column.');
     let indices=rows.map((_,i)=>i);
-    if(times){const from=core.parseDate(settings.start),to=core.parseDate(settings.end);if(to<from)throw Error('End date is earlier than start date.');indices=indices.filter(i=>times[i]>=from&&times[i]<=to);}
+    if(times){const from=readBound(settings.start),to=readBound(settings.end);if(to<from)throw Error('End date is earlier than start date.');indices=indices.filter(i=>times[i]>=from&&times[i]<=to);}
     if(indices.length>2000000)throw Error('More than two million raw CSV rows selected. Choose a smaller file.');
     const values=indices.map(i=>{const cell=rows[i][v.index];return settings.decimalComma?cell.replace(',', '.'):cell;});
-    return core.prepareSeries({values,times:times?indices.map(i=>times[i]):null,aggregationMinutes:times?settings.aggregationMinutes:0,limit:20000,
+    return prepare({values,times:times?indices.map(i=>times[i]):null,aggregationMinutes:times?settings.aggregationMinutes:0,limit:keep,maxLimit:keep,offsetMs:times?state.selection.offsetMs:0,
       source:{fileName:state.file.name,fileBytes:state.file.size,sourceURL:state.sourceURL,format:'CSV',variable:v.columnName||v.name||v.label,variableLabel:v.label,unit:v.unit,unitLabel:v.unitLabel,description:v.description,sha256:state.sha256,
         licence:state.global.license||'not specified',attribution:state.global.publisher_institution||'',metadataLink:state.global.metadata_link||'',
         header:state.csv.header,separator:state.csv.separator,decimal:settings.decimalComma?',':'.',clockColumn:state.selection.clock.label}});
   }
   const {time,clock,data}=state.selection,v=data.find(v=>v.path===settings.variable);
   if(!v)throw Error('Select a variable from this file.');
-  const begin=core.parseDate(settings.start),end=core.parseDate(settings.end);
+  const begin=readBound(settings.start),end=readBound(settings.end);
   if(end<begin)throw Error('End date is earlier than start date.');
   let first=bound(begin,false),stop=bound(end,true);const selectedRawStart=first;
   if(stop-first<2)throw Error('At least two source values are needed in this interval.');
@@ -180,14 +192,14 @@ function extract(settings){
   // Avoid reading the entire time series just to discard all but the last output slots.
   if(settings.aggregationMinutes){
     const last=clock.toUTC(state.read(time,stop-1,stop)[0]);
-    const cutoff=last-20001*settings.aggregationMinutes*60000;
+    const cutoff=last-(keep+1)*settings.aggregationMinutes*60000;
     if(cutoff>begin)first=Math.max(first,bound(cutoff,false));
-  }else first=Math.max(first,stop-20001);
+  }else first=Math.max(first,stop-(keep+1));
   if(stop-first>2000000)throw Error('This selection needs more than two million raw values. Choose a shorter interval or a finer output step for this prototype.');
   notify(`Reading ${(stop-first).toLocaleString('en')} selected values locally…`);
   const times=state.read(time,first,stop).map(clock.toUTC),values=state.read(v,first,stop,v.timeAxis,settings.indices);
   const t0=first>selectedRawStart?clock.toUTC(state.read(time,selectedRawStart,selectedRawStart+1)[0]):null;
-  return countSkipped(core.prepareSeries({values,times,attrs:v.attrs,aggregationMinutes:settings.aggregationMinutes,limit:20000,
+  return countSkipped(prepare({values,times,attrs:v.attrs,aggregationMinutes:settings.aggregationMinutes,limit:keep,maxLimit:keep,
     source:{fileName:state.file.name,fileBytes:state.file.size,sourceURL:state.sourceURL,format:state.format,variable:v.path,variableLabel:v.label,unit:v.unit,unitLabel:v.unitLabel,description:v.description,
       title:state.global.title||state.file.name,licence:state.global.license||'not specified',
       attribution:state.global.publisher_name||state.global.publisher_institution||'',metadataLink:state.global.metadata_link||'',

@@ -40,10 +40,12 @@
   }
   function clocks(cfg) {
     const c = [];
+    const sh = Number.isInteger(cfg.dayShift) && cfg.dayShift > 0 && cfg.dayShift < cfg.T ? cfg.dayShift : 0;
+    const day = `floor(${sh ? `(q + ${sh})` : 'q'} / ${cfg.T})`;
     if (cfg.T >= 2 && cfg.hourly !== false) c.push({ input: 'sin phase, cos phase', kind: 'phase', T: cfg.T, formula: `a = 2 pi (q mod ${cfg.T}) / ${cfg.T}; sin a, cos a` });
-    if (cfg.T >= 2 && cfg.weekly) c.push({ input: 'sin day of week, cos day of week', kind: 'week', T: cfg.T, formula: `a = 2 pi (floor(q / ${cfg.T}) mod 7) / 7` });
-    if (cfg.T >= 2 && cfg.annual) c.push({ input: 'sin day of year, cos day of year', kind: 'year', T: cfg.T, formula: `d = floor(q / ${cfg.T}) mod 365.25; a = 2 pi d / 365.25` });
-    return c.length ? { at: 'the target index q = t + h' + (cfg.gap ? ', counted from the first test value when that series was taken later' : ''), resetAtForecastSeries: !!cfg.gap, values: c, unit: 'none, between -1 and 1, used as they are' } : null;
+    if (cfg.T >= 2 && cfg.weekly) c.push({ input: 'sin day of week, cos day of week', kind: 'week', T: cfg.T, formula: `a = 2 pi (${day} mod 7) / 7` });
+    if (cfg.T >= 2 && cfg.annual) c.push({ input: 'sin day of year, cos day of year', kind: 'year', T: cfg.T, formula: `d = ${day} mod 365; a = 2 pi d / 365` });
+    return c.length ? { at: 'the target index q = t + h' + (cfg.gap ? ', counted from the first test value when that series was taken later' : ''), resetAtForecastSeries: !!cfg.gap, ...(sh ? {dayShift:sh, dayShiftMeaning:'whole sampling steps before the first learning value in its written calendar day; the day changes at the first sample after midnight'} : {}), values: c, unit: 'none, between -1 and 1, used as they are' } : null;
   }
   const head = (id, name, h, data) => ({ model: id, name, protocol: `${PROTOCOL}#model-${id}`, horizon: h, data });
   const P = (value, meaning, unit) => ({ value, meaning, unit });
@@ -65,9 +67,9 @@
       case 'gap': return { ...head(id, name, h, prepared), forecast: `y_hat(t + h) = y(t) + c[(t + h) mod ${T}] - c[t mod ${T}]`, parameters: { c: P(arr(s.c), 'fit-prefix mean profile, phase k = 0 ... T - 1', UNIT_PREP) } };
       case 'es': return { ...head(id, name, h, prepared), forecast: 'y_hat(t + h) = rho_h sum_{i=0}^{W-1} (1 - rho_h)^i y(t - i) + mu (1 - rho_h)^W; y(t - i) = mu when t - i < 0',
         parameters: { rho_h: P(s.rho, 'autocorrelation at lag h of the fit prefix (numpy style)', 'none'), mu: P(s.kb, 'mean of the fit prefix', UNIT_PREP), W: P(s.mx, 'window length', 'steps') } };
-      case 'artu': return { ...head(id, name, h, prepared), forecast: 'y_hat(t + h) = (alpha + K) y(t) - alpha K y(t - h) + (1 + alpha K - alpha - K) mu; y(t - h) = mu when t - h < 0',
+      case 'artu': return { ...head(id, name, h, prepared), forecast: 'y_hat(t + h) = (alpha + K) y(t) - alpha K y(t - h), no constant (1.9.0); y(t - h) = mu when t - h < 0',
         parameters: { alpha: P(s.alpha, 'table value (K_alpha.m, R = 0.05), bilinear in rho(h), rho(2h)', 'none'), K: P(s.K, 'table value (K_alpha.m, R = 0.05)', 'none'),
-          'rho(h)': P(s.rhoH, 'autocorrelation at lag h of the fit prefix', 'none'), 'rho(2h)': P(s.rho2H, 'autocorrelation at lag 2h', 'none'), mu: P(s.kb, 'mean of the fit prefix', UNIT_PREP),
+          'rho(h)': P(s.rhoH, 'autocorrelation at lag h of the fit prefix', 'none'), 'rho(2h)': P(s.rho2H, 'autocorrelation at lag 2h', 'none'), mu: P(s.kb, 'mean of the fit prefix, used only for y(t - h) when t - h < 0', UNIT_PREP),
           a1: P(s.Su, 'alpha + K', 'none'), a2: P(-s.P, '- alpha K', 'none') } };
       case 'holtwinters': return { ...head(id, name, h, prepared),
         forecast: `y_hat(t + h) = L_t + h B_t + S[(t + h) mod ${T}], states updated on every OBSERVED value up to t (learning and test)`,

@@ -10,7 +10,7 @@
  weights:['neighbour weights','Each selected neighbour has the same weight, 1/k.'],
  inputs:['Input lags','Number of past observations supplied to the model, before any PCA projection. Cycle inputs are counted separately below; attention adds none.'],
  neurons:['hidden neurons','Number of units in the ELM random hidden layer.'],
- candidate:['random layer no.','Index of the random hidden layer retained by temporal validation.'],
+ candidate:['candidate','Number of the random hidden layer (1 to 5): input weights and biases drawn at random, then frozen. The first row, in bold, is the candidate kept by temporal validation.'],
  ridge:['ridge λ','Penalty added to the diagonal of the output-weight normal equations.'],
  'ridge λ (GCV)':['ridge λ (GCV)','Output-weight penalty chosen by generalized cross-validation within the fit.'],
  lam:['ridge λ','Penalty added to the diagonal in the initial ridge fit.'],

@@ -70,7 +70,9 @@ test('inverse extensions count points, bounds and centiles and expose the same r
   const p=o.band.pitSpan(2,0);near(p[0],B.forward(2,lambda));
  }
 });
-test('off and absent flags retain the full original engine output',()=>{
- const old=require(String.raw`C:\Users\cvoyant\Documents\pred-lab\publish\upload-1.7.0\engine.js`);
- for(const prep of ['none','profile']){const job={train:values.slice(0,800),test:values.slice(800),models:Object.keys(E.MODELS),cfg:base({boxcox:false,prep})};assert.deepEqual(E.run(structuredClone(job)),old.run(structuredClone(job)));delete job.cfg.boxcox;assert.deepEqual(E.run(structuredClone(job)),old.run(structuredClone(job)));}
+test('off and absent flags retain the engine output of 1.8.0, except the documented 1.9.0 changes',()=>{
+ // 1.9.0: ARTU has no constant term (Cyril, 2026-12-09); ARMA nparams = LB + 1 without clock inputs (U4, display only).
+ const old=require(String.raw`C:\Users\cvoyant\Documents\pred-lab\publish\upload-1.8.0\engine.js`);
+ const strip=o=>{const c=structuredClone(o);for(const H of c.horizons){delete H.models.artu;if(H.models.arma)delete H.models.arma.nparams;}return c;};
+ for(const prep of ['none','profile']){const job={train:values.slice(0,800),test:values.slice(800),models:Object.keys(E.MODELS),cfg:base({boxcox:false,prep})};const a=E.run(structuredClone(job));assert.deepEqual(strip(a),strip(old.run(structuredClone(job))));delete job.cfg.boxcox;assert.deepEqual(E.run(structuredClone(job)),a);}
 });

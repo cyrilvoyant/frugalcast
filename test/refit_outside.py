@@ -40,11 +40,12 @@ def clocks(inp, q, ntr=None):
     c = inp.get('clocks')
     if not c: return out
     if c.get('resetAtForecastSeries') and ntr is not None and q >= ntr: q -= ntr
+    sh = c.get('dayShift', 0)  # 1.9.0: first value's place in its day (Codex V-FINALE B2)
     for item in c['values']:
         T = item['T']
         if item['kind'] == 'phase': a = 2 * math.pi * (q % T) / T
-        elif item['kind'] == 'week': a = 2 * math.pi * ((q // T) % 7) / 7
-        else: a = 2 * math.pi * (math.floor(q / T) % 365.25) / 365.25
+        elif item['kind'] == 'week': a = 2 * math.pi * (math.floor((q + sh) / T) % 7) / 7
+        else: a = 2 * math.pi * (math.floor((q + sh) / T) % 365) / 365  # 1.9.0: 365 days
         out += [math.sin(a), math.cos(a)]
     return out
 
@@ -84,7 +85,7 @@ def model_forecasts(mid, F, y, raw, ts, h, T, N, Ntr, gap=False):
         return [r * sum((1 - r) ** i * (y[t - i] if t - i >= 0 else mu) for i in range(W)) + mu * (1 - r) ** W for t in ts]
     if mid == 'artu':
         a, K, mu = val('alpha'), val('K'), val('mu')
-        return [(a + K) * y[t] - a * K * (y[t - h] if t - h >= 0 else mu) + (1 + a * K - a - K) * mu for t in ts]
+        return [(a + K) * y[t] - a * K * (y[t - h] if t - h >= 0 else mu) for t in ts]  # 1.9.0: no constant
     if mid == 'holtwinters':
         al, be, ga, mx = val('alpha'), val('beta'), val('gamma'), val('maxS')
         L0 = y[:T].mean(); B = (y[T:2 * T].mean() - L0) / T; L = L0; S = y[:T] - L0; out = np.zeros(N)

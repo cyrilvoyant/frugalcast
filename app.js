@@ -6,9 +6,9 @@
   const COLORS = ['#07569a', '#b8306b', '#0f8a7e', '#b07d12'];
   const INK = '#172536', MUTED = '#46586a', GRID = '#e3e9ef';
   const VF = window.FrugalCastVariables;
-  let shownVariable = null;
+  let shownVariable = null, shownVariableSource = null;
   function showVariableInfo(info) {
-    shownVariable = VF.sourceInfo(info);
+    shownVariableSource = info || null; shownVariable = VF.sourceInfo(info);
     const line = $('seriesInfo'); if (!line) return;
     line.hidden = !shownVariable; line.replaceChildren();
     if (!shownVariable) return;
@@ -100,7 +100,7 @@
     crps: String.raw`\mathrm{CRPS}\approx\frac1n\sum_{i=1}^{n}\frac{2}{99}\sum_{k=1}^{99}\rho_{k/100}\big(y_i-c_{i,k}\big),\quad \rho_\tau(u)=u\,\big(\tau-\mathbf 1\{u\lt 0\}\big)`,
     ncrps: String.raw`\mathrm{nCRPS}=\frac{\mathrm{CRPS}}{D}`,
   };
-  let picked = store.get('metrics', ['nrmse', 'nmae', 'r2', 'niceS', 'picp', 'ncrps']).filter(k => MDEF[k]);
+  let picked = store.get('metrics', ['nrmse', 'nmae', 'r2', 'niceS', 'picp', 'nmil', 'ncrps']).filter(k => MDEF[k]);
   let worker = null, result = null, job = null, ran = null, t0 = 0; // ran: the settings actually run, frozen at the click
   let savedBoxcoxLambda=null;
   let filledNote = ''; // note left in the learning check by the last gap filling
@@ -152,33 +152,168 @@
   const count = (id, out) => { const r = E.parse(seriesText(id), 'x'); const n = r.values ? r.values.length : 0; $(out).textContent = n ? `${n.toLocaleString('en')} values` : ''; if (id === 'learn') { learnN = n; syncAnnual(); if ($('fore').value.trim()) qc('fore'); } qc(id); };
   // optional date column: "date;value" or "date<TAB>value" on every line (ISO 8601: 2026-06-01, 2026-06-01T10:00, 2026-06-01 10:00+02:00, or 2026-06 for months)
   const DATE = /^(\d{4})-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/;
-  function splitDates(text) { // null when the lines are not dated; otherwise the values (same line numbers) and the dates
+  const blankLine = l => !l.trim() || /^[\s,;]+$/.test(l); // empty, or separators only (";", ",,"): ignored at the ends; inside, the data check names the line
+  // a value that is not a number is a missing value, filled as in the import window (abc, --, Infinity: audit parity), except a
+  // date written in another form (01/01/2024, 2024/01/01, 2024-01-01,10): that is a date read as a value, not a missing value
+  const dateLike = s => { const toks = String(s ?? '').trim().split(/[;\s|]+/).filter(Boolean); // a plain number is a value ("01.1000" = 1.1), except "01.2024" before another field
+    for (const [k, tok] of toks.entries()) if (/^\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}(?!\.\d)/.test(tok) || /^\d{4}-\d{2}(-\d{2})?(?![\d.])/.test(tok) || /^(\d{1,2}\/\d{4}|\d{4}\/\d{1,2}|\d{4}[Qq][1-4]|\d{1,2}:\d{2}(:\d{2})?|[+-]\d{6}-\d{2})(?![\d.])/.test(tok) || !k && toks.length > 1 && /^0[1-9]\.(1[89]|20)\d{2}$/.test(tok)) return tok; return null; };
+  // undated lines of two numbers whose first ones look like dates ("1990;10", "20240101;10"): the text that says so, else ''
+  const numbersAsDates = t => { let r = String(t).replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim()).map(l => l.trim()).map(l => /^[+-]?\d+,\d+$/.test(l) ? [l] : l.split(/[;\t ,]+/).filter(Boolean)).filter(f => f.length); // separator-only lines (",,") hold no field
+    if (r.length && !r[0].some(x => Number.isFinite(num(x)))) r = r.slice(1); // a header line ("Year GDP") is not data
+    const n = r.length ? r[0][0].length : 0, inc = r.every((f, i) => !i || +f[0] > +r[i - 1][0]), dec = r.every((f, i) => !i || +f[0] < +r[i - 1][0]);
+    return r.length >= 2 && r.every(f => f.length <= 2 && f[0].length === n && /^(1\d{3}|20\d{2})((0[1-9]|1[0-2])(\d{2})?)?$/.test(f[0])) && r.filter(f => f.length === 2).length * 2 >= r.length && (inc || dec)
+      && !r.every((f, i) => f.length < 2 || i === r.length - 1 || !((+f[1] - +f[0]) * (+r[i + 1][0] - +f[1]) < 0)) // "1000 1010 / 1020 1030": counts, two per line
+      ? `Lines start with a number that looks like a date (${r[0][0]}) before the value` : ''; };
+  const valueTokens = s => { // the values of one line, read as the engine reads them (E.parse), each as a canonical number or 'NaN'
+    const out = [];
+    for (const tok of String(s ?? '').trim().split(/[;\s]+/)) {
+      if (!tok) continue;
+      const nc = (tok.match(/,/g) || []).length, parts = nc > 1 || (nc === 1 && tok.includes('.')) ? tok.split(',').filter(Boolean) : [tok];
+      for (const p of parts) { const x = num(p); out.push(Number.isFinite(x) ? String(x) : 'NaN'); }
+    }
+    return out;
+  };
+  // 1.9.0 (P2): the reading of a box is kept for its text (the last 4 texts), so that one keystroke reads the 50,000 dates of the
+  // edited box once, not once per check. The results are shared: callers never modify them.
+  const splitCache = [];
+  // one date as written -> [DATE match, real calendar date, key = UTC instant in ms (or 'raw:' + text)], kept for the next keystroke
+  const dateMemo = new Map();
+  function dateRead(t) {
+    let c = dateMemo.get(t); if (c) return c;
+    const m = DATE.exec(t);
+    c = !m ? [null, false, null] : realDate(m) ? [m, true, String(utcMs(+m[1], +m[2] - 1, +(m[3] || 1), +(m[4] || 0), +(m[5] || 0), +(m[6] || 0), fracMs(t)) - offMin(m[7]) * 60000)] : [m, false, 'raw:' + t];
+    if (dateMemo.size > 300000) dateMemo.clear(); dateMemo.set(t, c); return c;
+  }
+  function splitDates(text) {
+    for (let i = 0; i < splitCache.length; i++) if (splitCache[i][0] === text) { const hit = splitCache[i]; if (i) { splitCache.splice(i, 1); splitCache.unshift(hit); } return hit[1]; }
+    const r = splitDatesRead(text); splitCache.unshift([text, r]); if (splitCache.length > 4) splitCache.pop(); return r;
+  }
+  function splitDatesRead(text) { // null when the lines are not dated; otherwise the values (same line numbers) and the dates
     const lines = text.replace(/\r\n?/g, '\n').split('\n'), dates = [], vals = [], multi = [], invalid = [], blank = [];
+    let end = lines.length; while (end > 0 && blankLine(lines[end - 1])) end--; // separator-only lines after the last value (";", ";;") end the series like empty lines
     for (let i = 0; i < lines.length; i++) {
-      const s = lines[i].trim(); if (!s) { vals.push(''); continue; }
-      const f = s.split(/[;\t]/).map(x => x.trim()), m = f.length > 1 ? DATE.exec(f[0]) : null;
-      if (!m) { if (!dates.length && !vals.some(Boolean) && !/\d/.test(f[f.length - 1])) { vals.push(''); continue; } return null; } // a header line is skipped
-      if (f.length > 2) multi.push(i + 1);
-      if (!realDate(m)) invalid.push(i + 1);
+      const s = lines[i].trim(); if (!s || i >= end) { vals.push(''); continue; }
+      // 1.9.0 (R3): "date<TAB>" (a spreadsheet cell left empty) keeps its tab, so it is a date without its value;
+      // "date;5;" (a final separator) holds one value; a date alone is a date without its value
+      let f = lines[i].replace(/^\s+/, '').split(/[;\t]/).map(x => x.trim());
+      if (f.length > 2 && f.slice(2).every(x => !x)) f = f.slice(0, 2);
+      if (f.length === 1 && /^\d{4}-\d{2}-\d{2}/.test(f[0]) && DATE.test(f[0])) f.push('');
+      const c = f.length > 1 ? dateRead(f[0]) : null, m = c && c[0];
+      if (!m) { if (!dates.length && !Number.isFinite(num(f[f.length - 1]))) { vals.push(''); continue; } return null; } // a header line (its last field is not a number: "GHI (W/m2)") is skipped
+      if (f.length > 2 || (/[\s,]/.test(f[1]) && valueTokens(f[1]).length > 1)) multi.push(i + 1); // one value after each date ("date;1 2" or "date;1,2,3" hold several)
+      const ok = c[1]; if (!ok) invalid.push(i + 1);
       if (!f[1]) blank.push(i + 1); // a dated line without its value is a missing value, not a final line break
-      dates.push({ m, s: f[0], line: i + 1 }); vals.push(f[1]);
+      dates.push({ m, s: f[0], line: i + 1, ok }); vals.push(f[1]);
     }
     return dates.length ? { dates, multi, invalid, blank, text: vals.join('\n') } : null;
   }
   function realDate(m) { // the calendar date and the time exist (no 30 February, no 24:00, no 10:75)
     const y = +m[1], mo = +m[2], d = m[3] ? +m[3] : 1, h = +(m[4] || 0), mi = +(m[5] || 0), s = +(m[6] || 0);
     if (mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || s > 59) return false;
-    if (new Date(Date.UTC(y, mo - 1, d)).getUTCDate() !== d) return false;
+    if (d > 28 && new Date(utcMs(y, mo - 1, d)).getUTCDate() !== d) return false; // days 1 to 28 exist in every month
     if (m[7] && m[7] !== 'Z') { const z = m[7].slice(1).replace(':', ''); if (+z.slice(0, 2) > 14 || +z.slice(2) > 59) return false; }
     return true;
   }
   const offMin = z => { if (!z || z === 'Z') return 0; const s = z[0] === '-' ? -1 : 1, d = z.slice(1).replace(':', ''); return s * (+d.slice(0, 2) * 60 + +d.slice(2)); };
-  function stamps(dates) { // month index for monthly dates, else minutes (a written offset is applied; no offset: read as written)
-    const monthly = dates.every(d => !d.m[4] && (!d.m[3] || d.m[3] === dates[0].m[3]));
-    return { monthly, t: dates.map(({ m }) => monthly ? +m[1] * 12 + +m[2] - 1
-      : Date.UTC(+m[1], +m[2] - 1, +(m[3] || 1), +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 60000 - offMin(m[7])) };
+  function utcMs(y, mo, d, h = 0, mi = 0, s = 0, ms = 0) { const x = new Date(0); x.setUTCFullYear(y, mo, d); x.setUTCHours(h, mi, s, ms); return +x; } // as import-core utc (years 0 to 99 too)
+  const DAYMS = 86400000, fracMs = s => { const f = /:\d{2}\.(\d{1,9})/.exec(s); return f ? +f[1].slice(0, 3).padEnd(3, '0') : 0; };
+  const monthKey = d => d.getUTCFullYear() * 12 + d.getUTCMonth();
+  // 1.9.0 (U1, R2, R6): dates read as import-core reads them (import/import-core.mjs detectFrequency, commonOffsetMs):
+  // t = UTC instants in ms (milliseconds kept), or month indices for calendar months (first day, last day of the month, or any
+  // day, with or without a time); off = the offset written on every date (0 when they differ): the calendar (day of the week)
+  // is read on that written clock.
+  const stampCache = new WeakMap(); // 1.9.0 (P2): one reading per list of dates
+  function stamps(dates, monthlyHint = null) {
+    let r = stampCache.get(dates); if (!r) { r = stampsRead(dates); stampCache.set(dates, r); }
+    return typeof monthlyHint === 'boolean' && r.monthly !== monthlyHint ? {...r, monthly:monthlyHint, t:monthlyHint?r.inst.map(t=>monthKey(new Date(t+r.off))):r.inst} : r;
   }
-  const stepName = (s, monthly) => monthly ? (s === 1 ? 'month' : `${s} months`) : s % 1440 === 0 ? (s === 1440 ? 'day' : `${s / 1440} days`) : s % 60 === 0 ? (s === 60 ? 'hour' : `${s / 60} hours`) : `${s} min`;
+  function foreStamps(F, L) {
+    const lm = L && !L.invalid.length && L.dates.length >= 2 ? stamps(L.dates).monthly : null;
+    return stamps(F.dates, lm === false && F.dates.length <= 3 ? false : lm === true && F.dates.length === 1 ? true : null); // a short test is read like its learning series
+  }
+  // monthly dates read as one history (as Fill, import-core detectFrequency, reads learning + test): same time and offset, and either
+  // every date of both series on a month end (only 28 February dates included), or every date of both series on the same day
+  function sameMonthAnchor(A, B) {
+    const a = new Date(A.inst[0] + A.off), b = new Date(B.inst[0] + B.off);
+    return A.off === B.off && (A.end && B.end || A.day !== null && A.day === B.day) && a.getUTCHours() === b.getUTCHours() && a.getUTCMinutes() === b.getUTCMinutes() && a.getUTCSeconds() === b.getUTCSeconds() && a.getUTCMilliseconds() === b.getUTCMilliseconds();
+  }
+  function stampsRead(dates) {
+    const inst = dates.map(({ m, s }) => utcMs(+m[1], +m[2] - 1, +(m[3] || 1), +(m[4] || 0), +(m[5] || 0), +(m[6] || 0), fracMs(s)) - offMin(m[7]) * 60000);
+    let off = null; for (const { m } of dates) { const o = offMin(m[7]) * 60000; if (off === null) off = o; else if (off !== o) { off = 0; break; } }
+    off = off || 0;
+    const W = inst.map(t => new Date(t + off));
+    let monthly = dates.length > 0;
+    if (dates.length < 2) monthly = dates.every(d => !d.m[4]);
+    else {
+      const a = W[0], eom = d => d.getUTCDate() === new Date(utcMs(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(), end = W.every(eom);
+      for (let i = 0; i < W.length && monthly; i++) {
+        const d = W[i];
+        if (i && (inst[i] - inst[i - 1] < 27 * DAYMS || monthKey(d) <= monthKey(W[i - 1]))) monthly = false;
+        else if (!(end || d.getUTCDate() === a.getUTCDate()) || d.getUTCHours() !== a.getUTCHours() || d.getUTCMinutes() !== a.getUTCMinutes() || d.getUTCSeconds() !== a.getUTCSeconds() || d.getUTCMilliseconds() !== a.getUTCMilliseconds()) monthly = false;
+      }
+    }
+    const eomW = d => d.getUTCDate() === new Date(utcMs(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    const end = W.length > 0 && W.every(eomW), day = W.length && W.every(d => d.getUTCDate() === W[0].getUTCDate()) ? W[0].getUTCDate() : null; // whole-series month anchor
+    return { monthly, off, inst, end, day, t: monthly ? W.map(monthKey) : inst };
+  }
+  const wday = (t, off) => new Date(t + (off || 0)).getUTCDay(); // day of the week of the date as written
+  // business days, as import-core businessDays: at most 2 % on a weekend and at least half the jumps over a weekend only; long interruptions are reported, not gridded
+  function businessDays(t, off) {
+    if (t.length < 2) return false; let jumps = 0, over = 0, wk = 0;
+    for (let i = 0; i < t.length; i++) {
+      const w = wday(t[i], off); if (w === 0 || w === 6) wk++; if (!i) continue;
+      const d = t[i] - t[i - 1]; if (d === DAYMS) continue;
+      if (d < DAYMS || d % DAYMS) return false;
+      jumps++; if (weekendOnly(t[i - 1], t[i], off)) over++;
+    }
+    return jumps > 0 && over >= jumps / 2 && wk <= 0.02 * t.length;
+  }
+  // Business days of one box, decided as Fill decides them: a separate test (gap ticked) takes the calendar of a daily
+  // learning series (gridFrom); a test that follows is filled with the learning series as one history, so the two are judged together.
+  function calendarBusiness(id, t, off) {
+    const LD = splitDates($('learn').value), FD = splitDates($('fore').value);
+    const ok = D => D && !D.invalid.length && D.dates.length;
+    if (!ok(LD) || !ok(FD) || cadenceMismatch(LD, FD)) return businessDays(t, off); // other calendars: Fill refuses, the check says why
+    const A = stamps(LD.dates), B = foreStamps(FD, LD); if (A.monthly || B.monthly) return businessDays(t, off);
+    if ($('gap').checked) return id === 'fore' && LD.dates.length >= 2 && dateCadence(LD)?.step === DAYMS ? businessDays(A.t, A.off) : businessDays(t, off);
+    if (!(B.t[0] > A.t[A.t.length - 1])) return businessDays(t, off);
+    return businessDays(A.t.concat(B.t), A.off === B.off ? A.off : 0);
+  }
+  const oneStep = (s, monthly) => { const n = stepName(s, monthly); return /^\d/.test(n) ? n : 'one ' + n; }; // "one hour", "2 days"
+  const stepName = (s, monthly) => monthly ? (s === 1 ? 'month' : `${s} months`) : s % DAYMS === 0 ? (s === DAYMS ? 'day' : `${s / DAYMS} days`) : s % 3600000 === 0 ? (s === 3600000 ? 'hour' : `${s / 3600000} hours`) : s % 60000 === 0 ? `${s / 60000} min` : s % 1000 === 0 ? `${s / 1000} s` : `${s} ms`;
+  function dateCadence(D, monthlyHint = null) {
+    if (!D || D.invalid.length || D.dates.length < 2) return null;
+    const S = stamps(D.dates, monthlyHint), counts = new Map();
+    for (let i = 1; i < S.t.length; i++) { const d = S.t[i] - S.t[i - 1]; if (d > 0) counts.set(d, (counts.get(d) || 0) + 1); }
+    const step = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0]; // the most frequent jump; a tie: the shortest
+    return step ? { step, monthly: S.monthly } : null;
+  }
+  function weekendOnly(t0, t1, off) { for (let m = t0 + DAYMS; m < t1; m += DAYMS) { const wd = wday(m, off); if (wd !== 0 && wd !== 6) return false; } return true; }
+  // The test is read on the time grid of the learning series: every jump between two test dates is a whole number of learning
+  // steps, and most jumps are one step (when most jumps are longer, the test was taken at another time step). A jump over a
+  // weekend counts as one day for daily data (trading days). A test of two or three dates only needs whole numbers of steps.
+  function cadenceMismatch(L, F) {
+    const a = dateCadence(L); if (!a || !F || F.invalid.length) return '';
+    const b = dateCadence(F, F.dates.length<=3 && !a.monthly ? false : null); if (!b) return '';
+    const S = foreStamps(F,L), t = S.t, tell = `Learning and test series use different time steps (learning: ${stepName(a.step, a.monthly)}; test: ${stepName(b.step, b.monthly)}). Resample both series to the same time step before running or filling them.`;
+    if (S.monthly !== a.monthly) return tell;
+    if (a.step === DAYMS && !a.monthly) { // every day (weekends included) or business days only (no Saturday or Sunday), even for a test of two dates
+      // every day: at least 15 % of the dates on a weekend (2/7 for a full calendar); business days: as import-core (businessDays)
+      const cal = X => { let w = 0; for (const x of X.t) { const wd = wday(x, X.off); if (wd === 0 || wd === 6) w++; } return w >= 0.15 * X.t.length ? 'every' : businessDays(X.t, X.off) ? 'business' : ''; };
+      const cl = cal(stamps(L.dates)), cf = cal(S);
+      if (cl === 'every' && cf === 'business') return 'Learning series: a value every day, weekends included; test series: no Saturday or Sunday (business days, or weekend values missing). Use the same calendar for both series: add the weekend lines to the test series (NaN, then Fill), or remove the weekends from the learning series.';
+      if (cl === 'business' && cf === 'every') return 'Learning series: business days only (no Saturday or Sunday); test series: weekends included. Use the same calendar for both series: remove the weekend lines from the test series, or use a learning series with every day.';
+    }
+    let n = 0, long = 0, one = 0, coarse = 0;
+    for (let i = 1; i < t.length; i++) {
+      const g = t[i] - t[i - 1]; if (g <= 0) continue; n++; if (g === a.step) one++; if (g % b.step === 0) coarse++;
+      if (g % a.step) return b.step !== a.step ? tell : `Test (observed): at ${F.dates[i].s} the time since the previous date is not a whole number of steps (one step = ${oneStep(a.step, a.monthly)}, as in the learning series). Use one time step for both series.`;
+      if (g > a.step && !(a.step === DAYMS && !a.monthly && weekendOnly(t[i - 1], t[i], S.off))) long++;
+    }
+    // another time step: a regular coarser series (every jump a whole number of its own step, none of one learning step);
+    // jumps that are irregular multiples of the learning step are gaps on the learning grid, filled by Fill
+    return n >= 3 && b.step !== a.step && long > n / 2 && !one && coarse === n ? tell : ''; // same most frequent jump: on the grid, its gaps are reported and filled
+  }
   const seriesText = id => { const d = splitDates($(id).value); return d ? d.text : $(id).value; };
   // data check, shared by the box under each series and by the Run button: each check passed (✓) or what is wrong (✗)
   function analyse(id) {
@@ -187,44 +322,104 @@
     const D = splitDates(raw), text = D ? D.text : raw;
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
     let gapCount = 0;
-    let last = lines.length - 1; while (last > 0 && !lines[last].trim()) last--;
-    let first = 0; while (first < last && !lines[first].trim()) first++;
-    const empty = []; for (let i = first; i <= last; i++) if (!lines[i].trim()) empty.push(i + 1);
+    let last = lines.length - 1; while (last > 0 && blankLine(lines[last])) last--; // empty or separator-only lines at the ends are not part of the series
+    let first = 0; while (first < last && blankLine(lines[first])) first++;
+    const empty = [], noNumber = []; for (let i = first; i <= last; i++) if (!lines[i].trim()) empty.push(i + 1); else if (/^[\s,;]+$/.test(lines[i])) noNumber.push(i + 1); // ",,": the engine reads no value there
     const r = E.parse(text, 'Line check'), v = r.values || [];
+    // some lines start with a date and others not (a date being typed, a line pasted without its date): name that line
+    const dated = l => { const f = l.trim().split(/[;\t]/); return f.length > 1 && DATE.test(f[0].trim()); };
+    const mixed = D || !lines.some(dated) ? 0 : lines.findIndex((l, i) => l.trim() && !dated(l) && (i > first || /\d/.test(l.trim().split(/[;\t]/).pop()))) + 1;
     const ln = a => (a.length > 3 ? a.slice(0, 3).join(', ') + ` and ${(a.length - 3).toLocaleString('en')} more` : a.join(', '));
     const checks = [
-      [!r.error, 'Every value is a number (no NaN, no empty cell, no text)', r.error ? r.error.replace(/^Line check: line/, 'Line') : ''],
-      [!empty.length, 'No empty line inside the series', empty.length ? `Empty line ${ln(empty)}: a missing value? Use the button below to fill it, or put a number so that the line still exists.` : ''],
+      [!r.error && !mixed, 'Every value is a number (no NaN, no empty cell, no text)', mixed ? `Line ${mixed}: no date, or a date not finished, while other lines start with a date. Write the date, a semicolon and the value on every line, or remove every date.` : r.error ? r.error.replace(/^Line check: line/, 'Line') : ''],
+      [!empty.length && !noNumber.length, 'No empty line inside the series', empty.length ? `Empty line ${ln(empty)}: a missing value? Use the button below to fill it, or put a number so that the line still exists.` : noNumber.length ? `Line ${ln(noNumber)}: separators but no number (a missing value?). Use the button below to fill it, or put a number.` : ''],
       [v.length < 2 || Math.max(...v) > Math.min(...v), 'The series is not constant', 'All values are equal: nothing to forecast.'],
     ], notes = [];
+    const nd = !D && numbersAsDates(text); if (nd) notes.push(`⚠ ${nd}: both are read as values, one after the other. If they are dates, write them as 2024-01-01 or 1990-01, then a semicolon and the value.`);
     const per = readT(), T = per.error ? 0 : per.T;
     if (D) {
       checks.push([!D.multi.length, 'One value after each date', `Line ${ln(D.multi)}: several values after the date; keep only the date and one value.`]);
       checks.push([!D.blank.length, 'A value after each date', `Line ${ln(D.blank)}: a date without its value. Use the button below to fill it, or put a number.`]);
       checks.push([!D.invalid.length, 'Every date written is a real calendar date (no 30 February, no 24:00)', `Line ${ln(D.invalid)}: this date or time does not exist (30 February, 24:00, 10:75…).`]);
       if (!D.invalid.length) {
-        const S = stamps(D.dates), t = S.t, cnt = new Map(), bad = [], gaps = [], odd = [];
+        const LD0 = id === 'fore' ? splitDates($('learn').value) : null;
+        const S = id === 'fore' ? foreStamps(D,LD0) : stamps(D.dates), t = S.t, cnt = new Map(), bad = [], gaps = [], odd = [];
         for (let i = 1; i < t.length; i++) { const x = t[i] - t[i - 1]; if (x > 0) cnt.set(x, (cnt.get(x) || 0) + 1); }
-        const step = [...cnt].sort((a, b) => b[1] - a[1])[0]?.[0];
+        let step = [...cnt].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+        if (id === 'fore') { const LD = splitDates($('learn').value), Lc = dateCadence(LD); if (Lc && Lc.monthly === S.monthly && !cadenceMismatch(LD, D)) step = Lc.step; } // the test is read on the learning time grid
         for (let i = 1; i < t.length; i++) { const x = t[i] - t[i - 1]; if (x <= 0) bad.push(D.dates[i].line); else if (x % step) odd.push(D.dates[i].line); else if (x > step) gaps.push(i - 1); }
-        if (step === 1440 && !S.monthly && gaps.length) { // trading days: weekends and holidays absent, one value per trading day (EUR/USD, rates)
-          const weekend = gaps.filter(g => { for (let m = t[g] + 1440; m < t[g + 1]; m += 1440) { const wd = new Date(m * 60000).getUTCDay(); if (wd !== 0 && wd !== 6) return false; } return true; }).length;
-          if (weekend >= gaps.length / 2 && gaps.every(g => t[g + 1] - t[g] <= 5 * 1440)) { notes.push(`ℹ Trading days: ${gaps.length.toLocaleString('en')} jumps of 2 to 5 days (weekends, holidays) are not gaps; one value per trading day.`); gaps.length = 0; }
+        let monthOdd = false;
+        if (id === 'fore' && !$('gap').checked && !S.monthly && !bad.length && LD0 && !LD0.invalid.length && LD0.dates.length >= 2 && stamps(LD0.dates).monthly) {
+          const SL0 = stamps(LD0.dates), a = new Date(SL0.inst[0] + SL0.off), pk = w => [w.getUTCHours(), w.getUTCMinutes(), w.getUTCSeconds(), w.getUTCMilliseconds()].join(':');
+          const W = S.inst.map(x => new Date(x + S.off)), eomD = w => w.getUTCDate() === new Date(utcMs(w.getUTCFullYear(), w.getUTCMonth() + 1, 0)).getUTCDate();
+          if (S.off === SL0.off && W.every((w, i) => !i || monthKey(w) > monthKey(W[i - 1]))) { // one date per calendar month, read like the learning series
+            const other = D.dates.filter((_, i) => !(pk(W[i]) === pk(a) && (SL0.end ? eomD(W[i]) : W[i].getUTCDate() === SL0.day))).map(d => d.line);
+            if (other.length && other.length < W.length) { checks.push([false, 'Same day of the month everywhere', `Line ${ln(other)}: written on another day of the month or time than the learning series (${LD0.dates[0].s}). Monthly dates are all on the same day and time (or all on the last day of the month).`]); monthOdd = true; odd.length = 0; gaps.length = 0; }
+          }
         }
-        notes.push(`ℹ Dates read: ${D.dates[0].s} to ${D.dates[D.dates.length - 1].s}${step ? `, one line per ${stepName(step, S.monthly)}` : ''}. Only the values are used by the models.`);
+        if (!monthOdd && !S.monthly && odd.length && !bad.length && t.length >= 3) { // dates meant to be monthly (one per calendar month), a few on another day, time or offset: name those lines
+          const wr = D.dates.map(({ m, s }) => ({ y: +m[1], mo: +m[2], d: +(m[3] || 1), tm: [m[4] || 0, m[5] || 0, m[6] || 0].map(Number).join(':') + '.' + fracMs(s), z: offMin(m[7]) }));
+          const dim = w => new Date(utcMs(w.y, w.mo, 0)).getUTCDate();
+          if (wr.every((w, i) => !i || w.y * 12 + w.mo > wr[i - 1].y * 12 + wr[i - 1].mo)) {
+            const top = f => { const c = new Map(); for (const w of wr) c.set(f(w), (c.get(f(w)) || 0) + 1); const k = [...c].sort((a, b) => b[1] - a[1])[0][0]; return wr.map((w, i) => f(w) !== k ? D.dates[i].line : null).filter(x => x !== null); };
+            const byDay = top(w => w.d + ' ' + w.tm), byEnd = top(w => (w.d === dim(w) ? 'end' : w.d) + ' ' + w.tm), other = byEnd.length < byDay.length ? byEnd : byDay;
+            if (other.length && other.length <= wr.length / 2) {
+              checks.push([false, 'Same day of the month everywhere', `Line ${ln(other)}: written on another day of the month or time than most dates. Monthly dates are all on the same day and time (or all on the last day of the month).`]);
+              monthOdd = true;
+            } else if (!other.length) {
+              const offs = top(w => w.z);
+              if (offs.length && offs.length <= wr.length / 2) { checks.push([false, 'Same day of the month everywhere', `Line ${ln(offs)}: written with another UTC offset than most dates (summer time?). Monthly dates are all written with one offset, or as months (${String(wr[0].y).padStart(4, '0')}-${String(wr[0].mo).padStart(2, '0')}).`]); monthOdd = true; }
+            }
+            if (monthOdd) { odd.length = 0; gaps.length = 0; }
+          }
+        }
+        if (step === DAYMS && !S.monthly && gaps.length && !bad.length && !odd.length && calendarBusiness(id, t, S.off)) { // as Fill decides it (see calendarBusiness)
+          const long = gaps.filter(g => t[g + 1] - t[g] > 5 * DAYMS).length;
+          notes.push(`ℹ Business days: ${gaps.length.toLocaleString('en')} calendar jumps (weekends, holidays) are not gridded; one value per business day. Fill inserts no date (no Saturday or Sunday) and copies the last measured value.${long ? ` ⚠ ${long} interruption(s) longer than five days: check the source calendar; dates are kept as supplied.` : ''}`); gaps.length = 0;
+        }
+        // D3: a business-day test that follows is filled with the learning series as one history: the jump between them counts too
+        if (id === 'fore' && step === DAYMS && !S.monthly && !$('gap').checked && LD0 && !LD0.invalid.length && LD0.dates.length && !bad.length && !odd.length) {
+          const LS = stamps(LD0.dates), j = t[0] - LS.t[LS.t.length - 1];
+          if (j > 5 * DAYMS && calendarBusiness(id, t, S.off)) notes.push(`ℹ Business days: ⚠ the jump from the end of the learning series to the start of this one (${(j / DAYMS).toLocaleString('en')} days) is an interruption longer than five days: check the source calendar; dates are kept as supplied.`);
+        }
+        // D2: monthly dates on day 29, 30 or 31 (not month ends): a missing month without that day cannot be dated by Fill
+        let undatable = null;
+        if (S.monthly && gaps.length && !bad.length && !odd.length) {
+          const w = new Date(S.inst[0] + S.off), day = w.getUTCDate(), dim = k => new Date(utcMs(Math.floor(k / 12), k % 12 + 1, 0)).getUTCDate();
+          const ends = S.inst.every(x => { const d = new Date(x + S.off); return d.getUTCDate() === dim(monthKey(d)); });
+          if (day > 28 && !ends) for (const g of gaps) { for (let k = t[g] + step; k < t[g + 1] && !undatable; k += step) if (dim(k) < day) undatable = { g, k, day }; if (undatable) break; }
+        }
+        if (undatable) checks.push([false, 'Every missing month can be dated', `After line ${D.dates[undatable.g].line}: the dates are on day ${undatable.day} of the month, and the missing month ${String(Math.floor(undatable.k / 12)).padStart(4, '0')}-${String(undatable.k % 12 + 1).padStart(2, '0')} has no day ${undatable.day}, so Fill cannot date its line. Write the dates as months (${String(Math.floor(undatable.k / 12)).padStart(4, '0')}-${String(undatable.k % 12 + 1).padStart(2, '0')}).`]);
+        notes.push(`ℹ Dates read: ${D.dates[0].s} to ${D.dates[D.dates.length - 1].s}${monthOdd ? ', one line per month' : step ? `, one line per ${stepName(step, S.monthly)}` : ''}. Only the values are used by the models.`);
         checks.push([!bad.length, 'Dates in increasing order, no duplicate', `Line ${ln(bad)}: date not after the previous one (duplicate or out of order; a clock change in local time?).`]);
-        if (step) checks.push([!odd.length, `Same time step everywhere (${stepName(step, S.monthly)})`, `Line ${ln(odd)}: the time since the previous line is not a whole number of steps (one step = one ${stepName(step, S.monthly)}). Use one time step for the whole series.`]);
+        if (step && !monthOdd) checks.push([!odd.length, `Same time step everywhere (${stepName(step, S.monthly)})`, `Line ${ln(odd)}: the time since the previous line is not a whole number of steps (one step = ${oneStep(step, S.monthly)}). Use one time step for the whole series.`]);
         gapCount = !bad.length && !odd.length ? gaps.length : 0;
         const g0 = gaps[0], gtxt = gaps.length ? `${gaps.length.toLocaleString('en')} gap${gaps.length > 1 ? 's' : ''}, the first after line ${D.dates[g0].line} (${D.dates[g0].s} → ${D.dates[g0 + 1].s})` : '';
         checks.push([!gaps.length, 'No gap: one line for every time step', `${gtxt}: fill them with the button below, or add one line per missing step with a number, so that every step has its line.`]);
-        if (id === 'fore' && step) {
+        if (id === 'fore' && step && !monthOdd) {
           const L = splitDates($('learn').value);
           if (L && !L.invalid.length) {
             const SL = stamps(L.dates);
-            if (SL.monthly === S.monthly) {
-              const gap = t[0] - SL.t[SL.t.length - 1], gd = gapDates(), okc = gd && gd.follows !== undefined ? gd.follows : gap === step /* trading days: Friday → Monday follows */, msg = `The learning series ends at ${L.dates[L.dates.length - 1].s} and this one starts at ${D.dates[0].s}`;
+            const mismatch = cadenceMismatch(L, D);
+            if (mismatch) checks.push([false, 'Learning and test have the same time step', mismatch]);
+            else if (SL.monthly === S.monthly) {
+              // on the learning grid, as Fill reads it: months; instants; and for a separate test with a step of a day or more,
+              // the instants or the dates as written (gridFrom). A test that follows is filled with the learning series on one clock.
+              const LC = dateCadence(L), on = d => !LC || ((d % LC.step) + LC.step) % LC.step === 0;
+              const onLearningGrid = !LC || on(t[0] - SL.t[0]) || !S.monthly && $('gap').checked && LC.step >= DAYMS && on((t[0] + S.off) - (SL.t[0] + SL.off));
+              if (onLearningGrid && S.monthly && !$('gap').checked && !sameMonthAnchor(SL, S)) checks.push([false, 'Same day of the month as the learning series', `Line ${D.dates[0].line}: the test is written on another day, time or offset of the month (${D.dates[0].s}) than the learning series (${L.dates[0].s}), so the two cannot be filled as one history. Tick “Not right after the learning series”, or write the same day and time.`]);
+              if (onLearningGrid && LC && !$('gap').checked) {
+                const all = SL.t.concat(t), c = new Map(); for (let i = 1; i < all.length; i++) { const x = all[i] - all[i - 1]; c.set(x, (c.get(x) || 0) + 1); }
+                const js = [...c].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
+                if (js && js !== LC.step && js > 0) checks.push([false, 'One time step for both series', `Read with the learning series as one history (the test follows it), the most frequent time step is ${stepName(js, S.monthly)}, while the learning series alone has ${oneStep(LC.step, S.monthly)}: Fill cannot put both on one grid. Use one time step for both series.`]);
+              }
+              if (!onLearningGrid) checks.push([false, 'On the time grid of the learning series', `Line ${D.dates[0].line}: the test starts at ${D.dates[0].s}, between two time steps of the learning series (one step = ${oneStep(LC.step, S.monthly)} from ${L.dates[0].s}). Use the same time grid for both series.`]);
+              const gap = t[0] - SL.t[SL.t.length - 1], gapW = S.monthly ? gap : Math.floor((t[0] + S.off) / DAYMS) - Math.floor((SL.t[SL.t.length - 1] + SL.off) / DAYMS) /* written calendar days */, later = gap > 0 && (S.monthly || !LC || LC.step < DAYMS || gapW > 0), gd = gapDates(), okc = gd && gd.follows !== undefined ? gd.follows : gap === step /* trading days: Friday → Monday follows */, msg = `The learning series ends at ${L.dates[L.dates.length - 1].s} and this one starts at ${D.dates[0].s}`;
+              if (!(T && $('gap').checked) && !later) checks.push([false, 'Taken after the learning series', `${msg}: it must start later${S.monthly ? ' (in a later month)' : ''}.`]); // overlap: the models would be scored on learnt values
               if (T && $('gap').checked) {
-                checks.push([gap > 0, 'Taken after the learning series', `${msg}: it must start later.`]);
+                checks.push([later, 'Taken after the learning series', `${msg}: it must start later${S.monthly ? ' (in a later month)' : ''}.`]);
+                // 1.9.0 (R1): the cycle inputs restart at the test start: the starts must be a whole number of periods apart
+                if (gap > 0 && $('sameHour').checked && gd && gd.cycle) checks.push([false, 'Same place in the period', `${msg}: the test starts ${gd.cycle.toLocaleString('en')} step${gd.cycle > 1 ? 's' : ''} into the period of ${T.toLocaleString('en')} steps, so its sine/cosine inputs would be out of phase. Choose a period that divides the time between the two starts${S.monthly ? (12 % step === 0 ? ` (${12 / step} for the month of the year)` : '') : step === DAYMS ? ' (7 for the day of the week)' : step < DAYMS && DAYMS % step === 0 ? ` (${(DAYMS / step).toLocaleString('en')} for one day)` : ''}, or none.`]);
               }
               else if (T) checks.push([okc, 'Follows the learning series with no step missing', `${msg}: it should start one step later, or tick “Not right after the learning series” if it does not follow.`]);
               else if (!okc) notes.push(`ℹ ${msg}.`);
@@ -234,20 +429,22 @@
       }
     }
     if (id === 'learn' && T >= 2 && v.length % T && $('gap').checked) notes.push(`ℹ Not right after: the last ${v.length % T} learning value${v.length % T > 1 ? 's are' : ' is'} not used, so that the test series starts at the hour of the first learning value.`);
-    if (T >= 2 && !D && id === 'fore' && !$('gap').checked) notes.push('⚠ No dates: the page takes this series as following the learning series right after its last value, so the phase is known. If it does not (later, or another site), tick the box below.');
+    if (T >= 2 && !D && id === 'fore' && !$('gap').checked) notes.push('⚠ No dates: the page takes this series as following the learning series right after its last value, so the phase is known. If it does not (it starts later), tick the box below.');
     else if (id === 'fore' && T >= 2 && !$('gap').checked) notes.push('ℹ Right after the learning series: the phase is known, all sine/cosine inputs are kept.');
     if (id === 'fore' && $('gap').checked) notes.unshift(gapNote());
     if (v.length && Math.min(...v) < 0) notes.push('ℹ Some values are negative: the three ELMs that take a logarithm will be set aside.');
     if (!D) notes.push('ℹ No date column: gaps and the start of the period cannot be checked here. Optional: put the date before each value (2026-06-01T10:00;412.5).');
     if (id === 'learn' && filledNote) notes.unshift(filledNote);
     const dl = D ? new Set(D.dates.map(d => d.line)) : null;
-    const missing = (D ? D.text.split('\n').filter((x, k) => dl.has(k + 1)) : lines.slice(first, last + 1)).filter(x => !Number.isFinite(num(x))).length; // empty, NaN or text values
+    const missing = D ? D.text.split('\n').filter((x, k) => dl.has(k + 1)).filter(x => !Number.isFinite(num(x))).length // empty, NaN or text values
+      : lines.slice(first, last + 1).reduce((n, x) => { const k = valueTokens(x); return n + (k.length ? k.filter(z => z === 'NaN').length : 1); }, 0); // R3: a line may hold several values
     return { checks, notes, v, ok: checks.every(c => c[0]), gaps: gapCount, missing };
   }
   // test series taken later (Cyril, 2026-11-25): the user confirms, or the dates show, whether both series start at the same hour
   // and on the same day of the year. Not the same hour: no period at all (steps per period = none). Not the same day: no day of the year.
   let gapT = null; // steps per period saved while "taken later" switches the period off
   let gapAuto = false; // the last state came from the dates
+  let gapWeek = null; // with dates (or the two sun times): both series start on the same day of the week
   const sunTimes = () => { // the two UTC times of the sun-position option, when the test series does not follow
     if (!$('solar').checked || $('solNight').value !== 'sun' || !$('gap').checked) return null;
     const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/, a = $('solStart').value.trim(), b = $('solStartTest').value.trim();
@@ -255,29 +452,61 @@
     const x = new Date(Date.parse(a)), y = new Date(Date.parse(b)), md = d => d.toISOString().slice(5, 16);
     return { follows: undefined, hour: md(x).slice(5) === md(y).slice(5), day: md(x).slice(0, 5) === md(y).slice(0, 5), week: x.getUTCDay() === y.getUTCDay(), a: md(x).replace('T', ' '), b: md(y).replace('T', ' '), sun: true };
   };
-  function gapDates() {
-    const L = splitDates($('learn').value), F = splitDates($('fore').value);
+  function gapDates(L=splitDates($('learn').value),F=splitDates($('fore').value)) {
     if (!L || !F || L.invalid.length || F.invalid.length || L.dates.length < 2 || !F.dates.length) return sunTimes();
-    const a = stamps(L.dates), b = stamps(F.dates); if (a.monthly !== b.monthly) return null;
+    const a = stamps(L.dates), b = foreStamps(F,L); if (a.monthly !== b.monthly) return null;
+    // 1.9.0 (R1): question 2 keeps its natural meaning (same hour, day of the week, month of the year); cycle = the place of the
+    // test start in the period of T steps chosen (0: whole periods apart; null: unknown), checked by the data check of the test
+    const Tn = parseInt($('T').value, 10), T = Tn >= 2 ? Tn : 0;
     if (a.monthly) { // month indices: follows when the first test month is the month after the last learning month
-      const after = b.t[0] - a.t[a.t.length - 1], d = b.t[0] - a.t[0], mo = m => `${Math.floor(m / 12)}-${String(m % 12 + 1).padStart(2, '0')}`;
-      return { follows: after === 1, hour: d % 12 === 0, day: false, kind: 'month', a: mo(a.t[0]), b: mo(b.t[0]), monthly: true }; // monthly: question 2 = same month of the year
+      const after = b.t[0] - a.t[a.t.length - 1], d = b.t[0] - a.t[0], mo = m => `${String(Math.floor(m / 12)).padStart(4, '0')}-${String(m % 12 + 1).padStart(2, '0')}`;
+      const sm = dateCadence(L)?.step || 1, k = d % sm === 0 ? d / sm : null; // months between the starts, in steps of sm months
+      return { follows: after === sm && sameMonthAnchor(a, b), hour: d % 12 === 0, cycle: T && k !== null ? ((k % T) + T) % T : null, T, day: false, kind: 'month', a: mo(a.t[0]), b: mo(b.t[0]), monthly: true }; // monthly: question 2 = same month of the year
     }
     const cnt = new Map(); for (let i = 1; i < a.t.length; i++) { const z = a.t[i] - a.t[i - 1]; if (z > 0) cnt.set(z, (cnt.get(z) || 0) + 1); }
-    const step = [...cnt].sort((p, q) => q[1] - p[1])[0][0], md = m => new Date(m * 60000).toISOString().slice(5, 16), x = md(a.t[0]), y = md(b.t[0]);
-    const daily = step >= 1440, wd = m => new Date(m * 60000).getUTCDay(), days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; // daily data: question 2 = same day of the week (Cyril 2026-11-25)
-    let maxGap = step; for (let i = 1; i < a.t.length; i++) maxGap = Math.max(maxGap, a.t[i] - a.t[i - 1]); // trading days: weekends already inside the learning series
-    const after = b.t[0] - a.t[a.t.length - 1];
-    return daily ? { follows: after > 0 && after <= maxGap, hour: wd(a.t[0]) === wd(b.t[0]), day: false, kind: 'day', a: `${x.slice(0, 5)} (${days[wd(a.t[0])]})`, b: `${y.slice(0, 5)} (${days[wd(b.t[0])]})` }
-      : { follows: after > 0 && after <= maxGap, hour: x.slice(5) === y.slice(5), day: x.slice(0, 5) === y.slice(0, 5), kind: 'hour', a: x.replace('T', ' '), b: y.replace('T', ' ') };
+    const step = [...cnt].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0]; if (!step) return null; // dates not in increasing order: the data check says so
+    const md = m => { const d = new Date(m), p = n => String(n).padStart(2, '0'); return `${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`; }, x = md(a.t[0]), y = md(b.t[0]);
+    const daily = step >= DAYMS, wa = wday(a.t[0], a.off), wb = wday(b.t[0], b.off), days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']; // daily data: question 2 = same day of the week (Cyril 2026-11-25)
+    let maxGap = step; for (let i = 1; i < a.t.length; i++) maxGap = Math.max(maxGap, a.t[i] - a.t[i - 1]); // business days: weekends already inside the learning series
+    const after = b.t[0] - a.t[a.t.length - 1], diff = b.t[0] - a.t[0], bus = daily && businessDays(a.t, a.off);
+    const onGrid = ((diff % step) + step) % step === 0; // a test that follows is filled with the learning series as one history (instants)
+    // one clock for the calendar across the two boxes: the same weekday only when both are written with the same offset
+    const sameWeek = wa === wb && a.off === b.off;
+    const cycle = T && !bus && diff % step === 0 ? (((diff / step) % T) + T) % T : null; // place in the period (null: off the grid, business days or no period)
+    const wdate = (t, off) => new Date(t + off).toISOString().slice(5, 10);
+    return daily ? { follows: after > 0 && after <= maxGap && onGrid, hour: sameWeek, cycle, T, day: false, kind: 'day', a: `${wdate(a.t[0], a.off)} (${days[wa]})`, b: `${wdate(b.t[0], b.off)} (${days[wb]})` }
+      : { follows: after > 0 && after <= maxGap && onGrid, hour: x.slice(5) === y.slice(5), cycle, T,
+        day: x.slice(0, 5) === y.slice(0, 5) && a.off === b.off, week: sameWeek, kind: 'hour', a: x.replace('T', ' '), b: y.replace('T', ' ') };
   }
+  // Reuse the page's actual calendar and cadence checks for two-file import.
+  window.FC_pairCheck=(learningText,testText)=>{
+    const L=splitDates(learningText),F=splitDates(testText);
+    if(!L&&!F)return {follows:null};
+    if(!L||!F||L.invalid.length||F.invalid.length)return {error:'Both files must use readable dates, or neither file does.'};
+    const mismatch=cadenceMismatch(L,F);if(mismatch)return {error:mismatch};
+    const a=stamps(L.dates),b=foreStamps(F,L);
+    if(b.inst[0]<=a.inst.at(-1))return {error:'Test (observed) must start strictly after the learning series; the files overlap.'};
+    return gapDates(L,F)||{follows:null};
+  };
+  let periodChoice = null; // {step}: the period was chosen (by the user, an example or a settings file) for data with this time step
+  let periodReset = false; // a chosen period was dropped: the default of the dates is set at the next sync that can read them
+  function learnStep() { // the time step read from the learning dates ('m1' for monthly data); null without dates; undefined while
+    // the dates cannot be read (a date half typed, 24:00, a single date)
+    const v = $('learn').value, D = splitDates(v), c = dateCadence(D); if (c) return (c.monthly ? 'm' : '') + c.step;
+    return D || v.split('\n', 50).some(l => { const f = l.trim().split(/[;\t]/); return f.length > 1 && DATE.test(f[0].trim()); }) ? undefined : null;
+  }
+  const choosePeriod = () => { periodChoice = { step: learnStep() }; };
   function presetsFromDates() { // the presets that fit the step read from the learning dates; null without dates or with another step
     const L = splitDates($('learn').value); if (!L || L.invalid.length || L.dates.length < 2) return null;
-    const S = stamps(L.dates); if (S.monthly) return ['12', '132'];
-    const cnt = new Map(); for (let i = 1; i < S.t.length; i++) { const x = S.t[i] - S.t[i - 1]; if (x > 0) cnt.set(x, (cnt.get(x) || 0) + 1); }
-    const step = [...cnt].sort((x, y) => y[1] - x[1])[0]?.[0];
-    // Cyril, 2026-12-05: with dates, the right default period: the day for intraday steps, the year for daily (365, the week 7 still offered) and weekly (52) steps
-    return ({ 60: ['24'], 30: ['48'], 15: ['96'], 10: ['144'], 5: ['288'], 1: ['1440'], 1440: ['365', '7', 'none'], 10080: ['52', 'none'] })[step] || null;
+    const c = dateCadence(L); if (!c) return null;
+    // 1.9.0 (U1): a default for every step read in the dates, the same as the import window (import-glue.js period()):
+    // monthly 12 (and 132), quarterly 4, other months 12 / step; intraday one day (2 h 12, 3 h 8, 15 min 96) up to 10,000 steps;
+    // daily the year 365 (the week 7 still offered); weekly 52; business days none (about 252 a year, the week 5 offered); otherwise none
+    if (c.monthly) return c.step === 1 ? ['12', '132'] : 12 % c.step === 0 && c.step < 12 ? [String(12 / c.step), 'none'] : ['none'];
+    const step = c.step;
+    if (step < DAYMS) return DAYMS % step === 0 && DAYMS / step <= 10000 ? [String(DAYMS / step)] : ['none'];
+    if (step === DAYMS) { const S = stamps(L.dates); return businessDays(S.t, S.off) ? ['none', '5'] : ['365', '7', 'none']; }
+    return step === 7 * DAYMS ? ['52', 'none'] : ['none'];
   }
   function gapKind(D) { // what question 2 means: from the dates; without dates from the period chosen; otherwise a general wording
     if (D && D.kind) return D.kind; const n = parseInt(gapT !== null ? gapT : $('T').value, 10);
@@ -293,19 +522,29 @@
     $('gap').parentElement.classList.toggle('hidden', !!auto && D.follows); // the dates show that it follows: nothing to tick
     const g = $('gap').checked, kind = gapKind(D);
     $('sameHourTxt').textContent = { hour: 'Same hour of the day', day: 'Same day of the week', month: 'Same month of the year', nodates: 'Same hour (hourly data), same day of the week (daily), same month (monthly)' }[kind];
+    gapWeek = D && D.week !== undefined ? D.week : null; // 1.9.0 (U2): with dates, "weekly" across the gap needs the same day of the week
     $('sameDayTxt').textContent = kind === 'nodates' ? 'Same day of the year (hourly or finer data only)' : 'Same day of the year';
     $('sameDay').parentElement.classList.toggle('hidden', kind !== 'hour' && kind !== 'nodates'); if (kind !== 'hour' && kind !== 'nodates') $('sameDay').checked = false; // the day of the year only for hourly or finer data
     $('gapBox').classList.toggle('hidden', !g);
     if (D && g) { $('sameHour').checked = D.hour; $('sameDay').checked = D.day; }
     for (const id of ['sameHour', 'sameDay']) { $(id).disabled = !!D; $(id).parentElement.classList.toggle('gapoff', !!D); } // set from the dates: greyed, not editable
-    $('gapHint').textContent = !g ? '' : D ? `From the ${D.sun ? 'two sun-position times' : 'dates'}: learning ${D.a}, test ${D.b} (UTC).` : 'No dates: tick what is true.';
+    $('gapHint').textContent = !g ? '' : D ? `From the ${D.sun ? 'two sun-position times' : 'dates'}: learning ${D.a}, test ${D.b} (${D.sun || D.kind === 'hour' ? 'UTC' : 'as written'}).` : 'No dates: tick what is true.';
     const st = Date.parse($('solStart').value.trim()); $('solStartTest').placeholder = isFinite(st) ? new Date(new Date(st).setUTCFullYear(new Date(st).getUTCFullYear() + 1)).toISOString().slice(0, 16) + 'Z (for instance)' : 'UTC, with Z or an offset';
     $('solStartTest').classList.toggle('need', g && $('solar').checked && $('solNight').value === 'sun' && !$('solStartTest').value.trim());
     const off = g && !$('sameHour').checked;
     if (off && gapT === null) { gapT = $('T').value; $('T').value = 'none'; } else if (!off && gapT !== null) { $('T').value = gapT; gapT = null; }
     $('T').disabled = off; $('T').title = off ? 'None: the test series does not start at the same hour.' : '';
     const fit = presetsFromDates(); // with dates, only the presets that match the time step (Cyril 2026-11-25)
-    if (!off && fit && fit.length && !fit.includes($('T').value)) $('T').value = fit[0];
+    // The default period follows the dates (24 → 96 for 15-min data). A period the user chose (typed, a preset, none, an example
+    // or a settings file) is never rewritten for the same time step; it is reset when the dates show another time step (or dates appear).
+    const step = learnStep();
+    if (periodChoice) periodReset = false; // a period chosen after a reset is kept
+    if (periodChoice && step) { // dates read: a choice made for another step (or without dates) is reset to the default of this step
+      if (periodChoice.step === undefined) periodChoice.step = step; // chosen while the dates could not be read: it belongs to this step
+      else if (periodChoice.step !== step) { periodChoice = null; periodReset = true; }
+    }
+    if (fit && fit.length && periodReset && !periodChoice) { if (off) gapT = fit[0]; else $('T').value = fit[0]; periodReset = false; } // a reset waits for the dates; T greyed: the value it gets back
+    else if (!off && fit && fit.length && !fit.includes($('T').value) && !periodChoice) $('T').value = fit[0];
     $('Tquick').querySelectorAll('button').forEach(b => { b.disabled = off || !!(fit && b.dataset.v !== 'none' && !fit.includes(b.dataset.v)); }); $('Tquick').classList.toggle('gapoff', off); // no period at all: the presets are greyed too
     syncSolar(); syncPeriod();
   }
@@ -318,7 +557,7 @@
     return $('sameDay').checked ? 'ℹ Not right after, same day and hour: all sine/cosine inputs kept (hour, day of the week, day of the year).' : '⚠ Not right after, same hour: sine/cosine of the hour kept; day of the year not used.';
   }
   function boxcoxPreview(){
-    const a=E.parse(seriesText('learn'),'Learning series'),b=E.parse(seriesText('fore'),'Test series'),p=readT();
+    const a=E.parse(seriesText('learn'),'Learning series'),b=E.parse(seriesText('fore'),'Test (observed)'),p=readT();
     if(a.error||b.error||!a.values?.length||!b.values?.length||!a.values.concat(b.values).every(v=>Number.isFinite(v)&&v>0))throw new Error('Box-Cox needs every value > 0. No shift is added');
     if(p.error)throw new Error(p.error);
     return E.preparedView(a.values,b.values,{T:p.T,gap:$('gap').checked,prep:'none',boxcox:true}).boxcox;
@@ -381,72 +620,124 @@
   // copied. Initial missing values are cut. No date column (or trading days): last measured value only. No donor: the value
   // stays missing (NaN) and Run is blocked. Filled test values are left out of every score.
   function persistFill(y) { const v = y.slice(), f = v.map(() => false); let last = NaN; for (let i = 0; i < v.length; i++) { if (Number.isFinite(v[i])) last = v[i]; else if (Number.isFinite(last)) { v[i] = last; f[i] = true; } } return { values: v, filled: f }; }
+  // 1.9.0 (P, Cyril 2026-12-08): the page's Fill is the import window's Fill. The dates are given AS WRITTEN to FCFill.fillDated
+  // (import-core prepareSeries + fillSeries): one reading of the dates (end of month, a time on the 1st, milliseconds, offsets),
+  // one grid (business days: no date inserted), one rule. The page only splits learning and test and writes the boxes back.
+  const fmtLike = (t, m, s) => { // a date inserted by Fill, written like the first date of the series (same fields, same offset)
+    const d = new Date(t + offMin(m[7]) * 60000), p2 = n => String(n).padStart(2, '0');
+    const z = /\s*(Z|[+-]\d{2}:?\d{2})$/.exec(s), zone = z ? z[0] : '';
+    let out = `${String(d.getUTCFullYear()).padStart(4, '0')}-${p2(d.getUTCMonth() + 1)}`;
+    const midnight = !d.getUTCHours() && !d.getUTCMinutes() && !d.getUTCSeconds() && !d.getUTCMilliseconds();
+    if (m[3] === undefined && d.getUTCDate() === 1 && midnight) return out + zone; // a month alone only for the first of the month
+    out += `-${p2(d.getUTCDate())}`;
+    if (m[4] === undefined && midnight) return out + zone;
+    out += `${/^\d{4}-\d{2}-\d{2} /.test(s) ? ' ' : 'T'}${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+    if (m[6] !== undefined || d.getUTCSeconds() || d.getUTCMilliseconds()) { out += ':' + p2(d.getUTCSeconds()); const f = /:\d{2}\.(\d{1,9})/.exec(s); if (f || d.getUTCMilliseconds()) { const ms = String(d.getUTCMilliseconds()).padStart(3, '0'), n = f ? f[1].length : 3; out += '.' + (n < 3 && /^0*$/.test(ms.slice(n)) ? ms.slice(0, n) : ms.padEnd(Math.max(n, 3), '0')); } }
+    return out + zone;
+  };
   function fillGaps() {
+    flushChecks(); // 1.9.0 (U7)
+    const editError = provenanceError(); if (editError) return fail(editError);
     // A second click must not reclassify already filled values as measurements,
     // or split an original unresolved block into shorter gaps.
     const previous = window.FC_IMPORT;
-    if (previous && typeof previous.isCurrent === 'function' && previous.isCurrent() && previous.counts?.unresolved > 0)
-      return fail('Some values have no measured donor. Filling the same data again cannot supply a missing measurement. Choose another period or correct the source data.');
+    if (previous && typeof previous.isCurrent === 'function' && previous.isCurrent() && previous.counts?.unresolved > 0 && previous.fillAttemptUnchanged !== false)
+      { const box = [/\bNaN\b/i.test($('learn').value) && 'Learning series', /\bNaN\b/i.test($('fore').value) && 'Test (observed)'].filter(Boolean).join(' and ') || 'Learning series';
+        return fail(`Fill the gaps: ${box}: some missing values have no measured value to copy (see the note under the learning series). Filling the same data again cannot supply them: replace them with numbers or remove their lines. Nothing was changed.`); }
     const rawL = $('learn').value, rawF = $('fore').value, L = splitDates(rawL), F = rawF.trim() ? splitDates(rawF) : null;
-    const lines = t => { const a = t.replace(/\r\n?/g, '\n').split('\n'); while (a.length && !a[a.length - 1].trim()) a.pop(); let k = 0; while (k < a.length && !a[k].trim()) k++; return a.slice(k); };
-    let rowsL, rowsF, dated = !!L && (!rawF.trim() || !!F), trading = false, step = 0, S = null, fmt = null;
+    // Keep source-box line numbers and page wording; missing values and missing timestamps are precisely what Fill repairs.
+    for (const [id,label] of [['learn','Learning series'],['fore','Test (observed)']]) {
+      const a = analyse(id), bad = a && a.checks.find(c => !c[0] && (/One value after each date|Every date written|Dates in increasing order|Same time step everywhere|On the time grid of the learning series|Same day of the month as the learning series|Every missing month can be dated|Same day of the month everywhere|One time step for both series|Taken after the learning series/.test(c[1]) || /no date, or a date not finished/.test(c[2])));
+      if (bad) return fail(`Fill the gaps: ${label}: ${bad[2]}`);
+    }
+    const mismatch = cadenceMismatch(L, F); if (mismatch) return fail(mismatch);
+    if (!window.FCFill || !window.FCFill.fillDated) return fail('Fill the gaps: the filling module is still loading; try again in a second.');
+    const oldL = new Set(previous?.filledLearn || []), oldF = new Set(previous?.filledTest || []), gap = $('gap').checked;
+    const lines = t => { const a = t.replace(/\r\n?/g, '\n').split('\n'); while (a.length && blankLine(a[a.length - 1])) a.pop(); let k = 0; while (k < a.length && blankLine(a[k])) k++; return a.slice(k); };
+    const dated = !!L && (!rawF.trim() || !!F);
+    let rowsL, rowsF; // one row per value: {s: the date as written (null without dates), m, y: the value (NaN = missing), wasFilled}
     if (dated) {
       if (L.invalid.length || L.multi.length || F && (F.invalid.length || F.multi.length)) return fail('Fill the gaps: first correct the dates marked ✗ in the data check.');
-      const all = F ? [...L.dates, ...F.dates] : L.dates, valsL = L.text.split('\n'), valsF = F ? F.text.split('\n') : [];
-      const yv = [...L.dates.map(d => num(valsL[d.line - 1])), ...(F ? F.dates.map(d => num(valsF[d.line - 1])) : [])];
-      S = stamps(all); const t = S.t, cnt = new Map();
-      for (let i = 1; i < t.length; i++) { const x = t[i] - t[i - 1]; if (x > 0) cnt.set(x, (cnt.get(x) || 0) + 1); }
-      step = [...cnt].sort((a, b) => b[1] - a[1])[0]?.[0];
-      if (!step) return fail('Fill the gaps: at least two dates are needed.');
-      for (let i = 1; i < t.length; i++) if (t[i] <= t[i - 1] || (t[i] - t[i - 1]) % step) return fail(`Fill the gaps: at ${all[i].s} the dates are not in order or not on a ${stepName(step, S.monthly)} grid; correct this first.`);
-      const jumps = []; for (let i = 1; i < t.length; i++) if (t[i] - t[i - 1] > step) jumps.push(i - 1);
-      trading = step === 1440 && !S.monthly && jumps.length > 0 && jumps.every(g => t[g + 1] - t[g] <= 5 * 1440) && jumps.filter(g => { for (let m = t[g] + 1440; m < t[g + 1]; m += 1440) { const wd = new Date(m * 60000).getUTCDay(); if (wd !== 0 && wd !== 6) return false; } return true; }).length >= jumps.length / 2;
-      const m0 = all[0].m, off = offMin(m0[7]), p2 = n => String(n).padStart(2, '0');
-      fmt = x => {
-        if (S.monthly) return `${Math.floor(x / 12)}-${p2(x % 12 + 1)}`;
-        const d = new Date((x + off) * 60000), day = `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
-        return m0[4] === undefined ? day : `${day}T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}${m0[6] !== undefined ? ':' + p2(d.getUTCSeconds()) : ''}${m0[7] || ''}`;
-      };
-      const grid = [], lastLearn = t[L.dates.length - 1];
-      for (let i = 0; i < t.length; i++) {
-        if (i && !trading) for (let x = t[i - 1] + step; x < t[i]; x += step) grid.push({ x, s: fmt(x), y: NaN, learn: x < lastLearn });
-        grid.push({ x: t[i], s: all[i].s, y: yv[i], learn: t[i] <= lastLearn });
-      }
-      rowsL = grid.filter(r => r.learn); rowsF = grid.filter(r => !r.learn);
+      const rows = (D, old, box) => { const v = D.text.split('\n'); return D.dates.map((d, i) => ({ s: d.s, m: d.m, line: d.line, box, y: num(v[d.line - 1]), wasFilled: old.has(i) })); };
+      rowsL = rows(L, oldL, 'learning series'); rowsF = F ? rows(F, oldF, 'test series') : [];
+      for (const [D, box] of [[L, 'Learning series'], [F, 'Test (observed)']]) if (D) { const v = D.text.split('\n'); for (const d of D.dates) { const x = dateLike(v[d.line - 1]); if (x !== null) return fail(`Fill the gaps: ${box}: Line ${d.line}: "${x}" is a date written as a value. Write one date, a semicolon and one value on each line; nothing was changed.`); } }
+      if (F && F.dates.length) { const a = stamps(L.dates), b = stamps(F.dates); // ordering is about instants, including a one-row test, with or without a gap
+        if (b.inst[0] <= a.inst[a.inst.length - 1]) return fail(`Fill the gaps: the test series starts at ${F.dates[0].s}, not after the end of the learning series (${L.dates[L.dates.length - 1].s}). Correct the dates first; nothing was changed.`); }
     } else {
       if (L || F) return fail('Fill the gaps: either every line of both series starts with its date, or none does.');
-      rowsL = lines(rawL).map(v => ({ y: num(v) })); rowsF = lines(rawF).map(v => ({ y: num(v) }));
+      // R3 (1.9.0): a line may hold several values ("1;2;NaN"), read one after the other as the engine reads them; an empty line
+      // inside the series is one missing value. Fill writes one value per line.
+      const rows = (t, old) => { const out = []; for (const l of lines(t)) { const k = valueTokens(l); if (!k.length) out.push(NaN); else for (const x of k) out.push(x === 'NaN' ? NaN : +x); } return out.map((y, i) => ({ s: null, y, wasFilled: old.has(i) })); };
+      for (const [t, box] of [[rawL, 'Learning series'], [rawF, 'Test (observed)']]) { const a = t.replace(/\r\n?/g, '\n').split('\n'); for (let i = 0; i < a.length; i++) { const x = dateLike(a[i]); if (x !== null) return fail(`Fill the gaps: ${box}: Line ${i + 1}: "${x}" looks like a date in another form, not a value. Write dates as 2024-01-31, then a semicolon and the value; nothing was changed.`); } }
+      for (const [t, box] of [[rawL, 'Learning series'], [rawF, 'Test (observed)']]) { const nd = numbersAsDates(t); if (nd) return fail(`Fill the gaps: ${box}: ${nd}. If they are dates, write them as 2024-01-01 or 1990-01, then a semicolon and the value; if not, write one value per line. Nothing was changed.`); }
+      rowsL = rows(rawL, oldL); rowsF = rows(rawF, oldF);
     }
-    const rows = [...rowsL, ...rowsF], nL0 = rowsL.length;
-    let first = 0; while (first < rows.length && !Number.isFinite(rows[first].y)) first++;
-    if (first === rows.length) return fail('Fill the gaps: no measured value.');
-    if (first >= nL0) return fail('Fill the gaps: the learning series has no measured value.');
-    const kept = rows.slice(first), y = kept.map(r => r.y);
-    let res, how;
-    if (dated && !trading) {
-      if (!window.FCFill || !window.FCFill.fillDated) return fail('Fill the gaps: the filling module is still loading; try again in a second.');
-      const iso = kept.map(r => S.monthly ? `${Math.floor(r.x / 12)}-${String(r.x % 12 + 1).padStart(2, '0')}` : step % 1440 === 0 ? new Date(r.x * 60000).toISOString().slice(0, 10) : new Date(r.x * 60000).toISOString().slice(0, 19) + 'Z'); // forms read by FCFill (UTC)
-      try { res = window.FCFill.fillDated(iso, y); } catch (e) { return fail('Fill the gaps: ' + (e && e.message ? e.message : 'the filling module stopped') + ' Nothing was changed.'); }
-      if (!res || !Array.isArray(res.values) || res.values.length !== y.length) return fail('Fill the gaps: the filling module returned an unexpected result; nothing was changed.');
-      how = `gap of 1 or 2 steps: last measured value; 3 or more: ${S.monthly || step >= 1440 ? 'same date one year before (then earlier years)' : 'same time on the day before (then earlier days)'}`;
-    } else { res = persistFill(y); how = trading ? 'trading days (no date grid): last measured value' : 'no date column: last measured value'; }
-    const filled = res.filled.map(Boolean), vals = res.values, nL = nL0 - first;
-    const out = kept.map((r, i) => (dated ? r.s + ';' : '') + (Number.isFinite(vals[i]) ? vals[i] : 'NaN'));
+    if (!rowsL.some(r => Number.isFinite(r.y))) return fail(rowsF.some(r => Number.isFinite(r.y)) ? 'Fill the gaps: the learning series has no measured value.' : 'Fill the gaps: no measured value.');
+    // A message of the filling module, said with the page's words: line numbers of the box (and which box when both are
+    // filled as one history), dates as written in the box, no reference to a source file.
+    const say = (message, rows, joined) => String(message || 'the filling module stopped')
+      .replace(/^FCFill:\s*/, '').replace(/ \(at most [\d,]+\)\.?$| more than [\d,]+ time steps once the missing steps are inserted\.?$/, m => m.startsWith(' (') ? ` (at most ${maxLearn.toLocaleString('en')} values per series).` : ` more than ${maxLearn.toLocaleString('en')} values per series once the missing steps are inserted.`).replace('Monthly dates do not share a supported calendar anchor.', 'the dates are on a day of the month (29, 30 or 31) that a missing month does not have, so Fill cannot date that line. Write the dates as months (2024-02).').replace(/\s*Correct the source file first\.?/g, '').replace(/\brow\(s\)/g, 'line(s)').replace(/\bthe row before\b/g, 'the line before')
+      .replace(/\b(?:[Rr]ow|[Ll]ine) (\d+)(?: \((\d{4}-[^,)]*)([,)]))?/g, (all, n, iso, end) => {
+        const r = rows[Number(n) - 1]; if (!r) return all;
+        return `${joined && r.box ? r.box + ' line' : 'Line'} ${r.line ?? n}${iso ? ` (${r.s ?? iso}${end}` : ''}`;
+      });
+    const call = (rows, gridFrom = null, label = '', allowSingle = false) => {
+      try { return window.FCFill.fillDated(dated ? rows.map(r => r.s) : null, rows.map(r => r.y), { filledMask: rows.map(r => !!r.wasFilled), gridFrom, allowSingle, maxSlots: (label ? 1 : 4) * maxLearn + (dated ? 0 : lead(rows)) }); }
+      catch (e) { const m = say(e && e.message, rows, !label); throw Error(label ? `${label}: ${m}` : /\b(Learning|Test) series line \d/.test(m) ? m.charAt(0).toUpperCase() + m.slice(1) : `Learning and test series (one history): ${m}`); }
+    };
+    let parts, nL;
+    // Fill keeps the page limit of each series (Cyril, 2026-12-09): 10,000 values when pasted, 50,000 for a job file or link.
+    const cap = maxLearn.toLocaleString('en'), over = (box, n) => fail(`Fill the gaps: ${box}: ${n.toLocaleString('en')} values once filled; at most ${cap} values per series. Shorten the series or move the split, then fill again. Nothing was changed.`);
+    const lead = r => { const k = r.findIndex(x => Number.isFinite(x.y)); return k < 0 ? r.length : k; }; // cut by Fill, not counted
+    for (const [r, box] of [[rowsL, 'Learning series'], [rowsF, 'Test (observed)']]) if (!dated && r.length - lead(r) > maxLearn) return over(box, r.length - lead(r));
+    try {
+      if (gap && rowsF.length) {
+        // Separate histories have separate donors, and no date is inserted between them. Do not shift a test origin to hide missing values.
+        if (!Number.isFinite(rowsF[0].y)) return fail('Fill the gaps: the separate test series starts with a missing value and has no earlier test measurement to copy. Correct its source; the test origin and both series were left unchanged.');
+        const learning = call(rowsL, null, 'Learning series');
+        parts = [learning, call(rowsF, dated && rowsL.length > 1 ? learning.gridFrom : null, 'Test (observed)', dated)]; nL = learning.values.length; // a separate dated test may hold one value
+      } else {
+        parts = [call(rowsL.concat(rowsF), null, rowsF.length ? '' : 'Learning series')];
+        const row = parts[0].row; let last = -1; row.forEach((r, k) => { if (r >= 0 && r < rowsL.length) last = k; });
+        nL = last + 1; // the steps inserted after the last learning date belong to the test series
+      }
+    } catch (e) { return fail('Fill the gaps: ' + String(e && e.message ? e.message : 'the filling module stopped').replace(/\s*Correct the source file first\.?/g, '') + ' Nothing was changed.'); }
+    for (const r of parts) if (!r || !Array.isArray(r.values) || !Array.isArray(r.filled) || r.values.length !== r.filled.length) return fail('Fill the gaps: the filling module returned an unexpected result; nothing was changed.');
+    { const nAll = parts.reduce((n, r) => n + r.values.length, 0); if (nL > maxLearn) return over('Learning series', nL); if (nAll - nL > maxLearn) return over('Test (observed)', nAll - nL); }
+    const second = parts.length > 1 ? rowsF : null;
+    const vals = [], filled = [], donor = [], method = [], when = [];
+    parts.forEach((r, p) => {
+      const src = p ? second : parts.length > 1 ? rowsL : rowsL.concat(rowsF), shift = p ? parts[0].values.length : 0;
+      r.values.forEach((v, k) => {
+        const template = dated ? (parts.length === 1 && k >= nL && rowsF.length ? rowsF[0] : src[0]) : null;
+        vals.push(v); filled.push(!!r.filled[k]); method.push(r.method?.[k] || null);
+        donor.push(r.donor?.[k] == null || r.donor[k] < 0 ? null : r.donor[k] + shift);
+        when.push(!dated ? null : r.row[k] >= 0 ? src[r.row[k]].s : fmtLike(r.times[k], template.m, template.s));
+      });
+    });
+    const kind = parts[0].frequency?.kind, first = parts[0].counts?.leadingRemoved || 0, nInserted = parts.reduce((n, r) => n + (r.counts?.inserted || 0), 0);
+    const how = !dated ? 'no date column: last measured value' : kind === 'business' ? 'business days, no date inserted: last measured value'
+      : `gap of 1 or 2 steps: last measured value; 3 or more: ${kind === 'intraday' ? 'same time on the day before (then earlier days)' : kind === 'weekly' ? 'same week and weekday one year before (then earlier years)' : ['daily', 'monthly'].includes(kind) ? 'same date one year before (then earlier years)' : 'no rule for this time step, so they stay missing'}`;
+    const out = vals.map((v, i) => (dated ? when[i] + ';' : '') + (Number.isFinite(v) ? v : 'NaN'));
     const fL = [], fT = []; filled.forEach((f, i) => { if (f) (i < nL ? fL : fT).push(i < nL ? i : i - nL); });
     const unresolved = vals.filter(v => !Number.isFinite(v)).length;
     $('learn').value = out.slice(0, nL).join('\n'); $('fore').value = out.slice(nL).join('\n');
-    window.FC_IMPORT = { rule: (res.rule || 'frugalcast-fill/persistence'), filledLearn: fL, filledTest: fT, source: { name: 'pasted data' },
-      counts: { filledLearn: fL.length, filledTest: fT.length, unresolved, cutAtStart: first },
-      provenance: filled.flatMap((f,i) => f ? [{index:i, donorIndex:res.donor?.[i] ?? null, method:res.method?.[i] || 'persistence',
-        date:dated?kept[i].s:null, donorDate:dated && res.donor?.[i] != null?kept[res.donor[i]].s:null}] : []) };
-    const originalFilledText = [$('learn').value, $('fore').value];
-    Object.defineProperty(window.FC_IMPORT, 'isCurrent', {value: () => $('learn').value === originalFilledText[0] && $('fore').value === originalFilledText[1]});
+    window.FC_IMPORT = { ...(previous || {}), rule: (parts[0].rule || 'frugalcast-fill/persistence'), filledLearn: fL, filledTest: fT,
+      source: previous?.source || { name: 'pasted data' }, provenanceCoordinates: 'current-series', fillAttemptUnchanged: true, firstTestDate: dated && vals.length > nL ? when[nL] : null,
+      counts: { ...previous?.counts, learning: nL, test: vals.length - nL, filled: fL.length + fT.length, filledLearn: fL.length, filledTest: fT.length, unresolved, cutAtStart: first, inserted: nInserted },
+      provenance: filled.flatMap((f, i) => f ? [{ index: i, donorIndex: donor[i], method: method[i] || 'persistence', date: dated ? when[i] : null, donorDate: dated && donor[i] != null ? when[donor[i]] : null }] : []) };
+    rememberImport();
     const pc = (a, n) => n ? (100 * a / n).toFixed(1) : '0.0';
     let note = `ℹ Filled (${how}): ${fL.length.toLocaleString('en')} learning value(s) (${pc(fL.length, nL)} %) and ${fT.length.toLocaleString('en')} test value(s) (${pc(fT.length, vals.length - nL)} %). They are not measurements: filled test values are left out of every score.`;
     if (first) note += ` ${first.toLocaleString('en')} missing value(s) at the start were cut.`;
     if (unresolved) note += ` ⚠ ${unresolved.toLocaleString('en')} value(s) have no measured value to copy and stay NaN: Run is blocked until you fix them.`;
-    if (dated && !S.monthly && step === 1440 && !readT().error && readT().T === 0) { const yr = nL >= learnNeed(365); $('T').value = yr ? '365' : 'none'; note += yr ? ' One value per day: period set to 365 (the year).' : ` One value per day: too short for a yearly period (at least ${learnNeed(365).toLocaleString('en')} learning values), so no period.`; }
+    const longBusiness = parts.reduce((n,r) => n + (r.businessLongJumps?.length || 0), 0);
+    if (longBusiness) note += ` ⚠ ${longBusiness} business-calendar interruption(s) longer than five days: dates were kept as supplied; no date was inserted. Check the source calendar.`;
+    if ((previous?.untrackedFilled?.learn || 0) + (previous?.untrackedFilled?.forecast || 0))
+      note = provenanceNote(window.FC_IMPORT) + ` Fill (${how}): ${fL.length} learning and ${fT.length} test positions are now tracked; ${unresolved} unresolved.`;
+    // Filling repairs the data, not the user's modelling-period choice.
     filledNote = note;
+    $('err').classList.remove('on'); // 1.9.0 (U3): an earlier error message does not stay on screen after a repair
     syncPeriod(); count('learn', 'nlearn'); count('fore', 'nfore');
   }
   // annual cycle: only when one period is one day and the learning series covers one year (Cyril, 2026-11-25; was two years)
@@ -454,15 +745,197 @@
   function syncAnnual() {
     const need = annualNeed(), gap = $('gap').checked && !($('sameDay').checked && $('sameHour').checked), ok = need > 0 && learnN >= need && !gap;
     $('annualL').classList.toggle('off', !ok); if (!ok) $('annual').checked = false;
-    const noWeek = $('gap').checked && !($('sameDay').checked && $('sameHour').checked); // not right after: the week only when both questions are ticked (Cyril 2026-11-25)
+    const noWeek = $('gap').checked && !($('sameHour').checked && (gapWeek !== null ? gapWeek : $('sameDay').checked)); // not right after: without dates, the week only when both questions are ticked (Cyril 2026-11-25); 1.9.0 (U2): with dates, same hour and same day of the week as written
     $('weeklyL').classList.toggle('gapoff', noWeek); if (noWeek) $('weekly').checked = false; // taken later: no day of the week or of the year across the gap (Cyril, 2026-11-25)
     const active = ok && $('annual').checked;
     $('annualL').classList.toggle('annual-active', active);
     $('annualWhy').textContent = ok ? (active ? '(on: day-of-year sine and cosine)' : '') : gap ? '(not right after: needs the same day and the same hour)' : need ? `(needs one year of learning data: ${need.toLocaleString('en')} values)` : '(needs one period = one day: 24, 48 or 96 steps)';
   }
   // typed or pasted data are no longer the example: its description goes (Cyril, 2026-11-25)
-  // 1.8.0: indices of filled test values (import window or Fill button); forgotten as soon as the user edits a box
-  const filledTestNow = () => { const x = window.FC_IMPORT; if (!x || !Array.isArray(x.filledTest) || (typeof x.isCurrent === 'function' && !x.isCurrent())) return []; return x.filledTest.filter(Number.isInteger); }; // isCurrent: the boxes still hold what the import window wrote
+  // Filled values (1.9.0, Cyril 2026-12-08: an edit never blocks). Every edit is compared with the data as they were after the
+  // last import, Fill or settings file (the baseline), so an undo (Ctrl+Z) gives back the filled status and an unfinished line
+  // blocks nothing. With dates, a filled value stays excluded while the same date still holds the same value. Without dates,
+  // the lines are aligned (same start, same end, then a line diff): a filled value stays excluded only if its line is
+  // unchanged. Any other filled value is dropped: a changed value is the user's own value. A box fully replaced by a paste
+  // holds new data (its filled positions go; with both boxes, the file details go too), unless the paste gives back nearly
+  // the same values (at least 80 % of them, as after a round trip through a spreadsheet): it is then an edit like any other.
+  let base = null, pasted = [false, false];
+  const pendingPaste = { learn: false, fore: false };
+  const textKey = t => { let h1 = 7, h2 = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = (h1 * 31 + c) | 0; h2 = (h2 * 131 + c) | 0; } return t.length + ':' + h1 + ':' + h2; }; // a fingerprint of a whole text
+  function cellsOf(text) { // one cell per value ({k: date key or null, v: value, s: date as written}); null while dates are half typed
+    const d = splitDates(text);
+    if (d) {
+      const vals = d.text.split('\n'), cells = [];
+      for (const r of d.dates) {
+        const k = dateRead(r.s)[2];
+        const w = vals[r.line - 1], toks = /^-?\d{1,15}(\.\d{1,15})?$/.test(w) ? [String(+w)] : valueTokens(w); // a plain number: its canonical form at once (P2)
+        if (!toks.length) cells.push({ k, v: 'NaN', s: r.s }); // a date without its value: one missing value
+        for (const v of toks) cells.push({ k, v, s: r.s });
+      }
+      return cells;
+    }
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    if (lines.some(l => { const f = l.trim().split(/[;\t]/); return f.length > 1 && DATE.test(f[0].trim()); })) return null; // some lines dated, others not
+    let first = 0, last = lines.length - 1;
+    while (first <= last && blankLine(lines[first])) first++;
+    while (last >= first && blankLine(lines[last])) last--;
+    const cells = [];
+    for (let i = first; i <= last; i++) {
+      const toks = valueTokens(lines[i]);
+      if (!toks.length) cells.push({ k: null, v: 'NaN', s: null }); // an empty line inside the series: one missing value (as for Fill)
+      for (const v of toks) cells.push({ k: null, v, s: null });
+    }
+    return cells;
+  }
+  // Line diff (Myers, 1986) of a[a0..a1) and b[b0..b1): rev[i] = j for every matched pair. It gives up (false) beyond D differences
+  // (lines removed + lines added), D = 400, or more for short blocks (2·10^7 / lines, at most 2,000), so that one edit stays fast.
+  function diffMiddle(a, a0, a1, b, b0, b1, rev) {
+    const N = a1 - a0, M = b1 - b0; if (!N || !M) return true;
+    const max = Math.min(N + M, Math.max(400, Math.min(2000, Math.floor(2e7 / (N + M))))), off = max + 1, V = new Int32Array(2 * max + 3), trace = [];
+    for (let d = 0; d <= max; d++) {
+      trace.push(V.slice(off - d - 1, off + d + 2)); // diagonals -d-1 … d+1 before step d
+      for (let k = -d; k <= d; k += 2) {
+        let x = k === -d || (k !== d && V[off + k - 1] < V[off + k + 1]) ? V[off + k + 1] : V[off + k - 1] + 1, y = x - k;
+        while (x < N && y < M && a[a0 + x] === b[b0 + y]) { x++; y++; }
+        V[off + k] = x;
+        if (x >= N && y >= M) {
+          for (let e = d; e > 0; e--) {
+            const W = trace[e], o = e + 1, kk = x - y, pk = kk === -e || (kk !== e && W[o + kk - 1] < W[o + kk + 1]) ? kk + 1 : kk - 1, px = W[o + pk], py = px - pk;
+            while (x > px && y > py) { x--; y--; rev[a0 + x] = b0 + y; }
+            x = px; y = py;
+          }
+          while (x > 0 && y > 0) { x--; y--; rev[a0 + x] = b0 + y; }
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  function alignCells(a, b) { // for each old cell: its new position, -1 when changed or removed, -2 when it could not be matched
+    const rev = new Int32Array(a.length).fill(-1), dated = a.length && b.length && a[0].k !== null && b[0].k !== null;
+    const A = a.map(dated ? c => c.k + '|' + c.v : c => c.v), B = b.map(dated ? c => c.k + '|' + c.v : c => c.v), n = Math.min(A.length, B.length);
+    let p = 0; while (p < n && A[p] === B[p]) { rev[p] = p; p++; }
+    let s = 0; while (s < n - p && A[A.length - 1 - s] === B[B.length - 1 - s]) { rev[A.length - 1 - s] = B.length - 1 - s; s++; }
+    const a1 = A.length - s, b1 = B.length - s, keys = c => c.every(x => !x.k.startsWith('raw:')) && new Set(c.map(x => x.k)).size === c.length;
+    if (dated && keys(a.slice(p, a1)) && keys(b.slice(p, b1))) { // dates: the same date with the same value
+      const at = new Map(); for (let j = p; j < b1; j++) at.set(b[j].k, j);
+      for (let i = p; i < a1; i++) { const j = at.get(a[i].k); if (j !== undefined && b[j].v === a[i].v) rev[i] = j; }
+    } else if (diffMiddle(A, p, a1, B, p, b1, rev)) { // values edited in place (same number of lines): line by line when it keeps as many lines
+      if (a1 === b1) { let dc = 0, ic = 0; for (let i = p; i < a1; i++) { if (rev[i] >= 0) dc++; if (A[i] === B[i]) ic++; } if (ic >= dc) for (let i = p; i < a1; i++) rev[i] = A[i] === B[i] ? i : -1; }
+    } else { // the line diff gave up: -2 (not matched), except on a block of the same length
+      // (values changed in place, a spreadsheet round trip): an anchor is a line in place whose value occurs once in each block; a line
+      // is the same line when it is an anchor, or lies between two anchors with every line between them unchanged in place. Periodic
+      // data shifted by whole periods are unchanged line by line but hold no anchor, so they are not matched (the warning is shown).
+      for (let i = p; i < a1; i++) rev[i] = -2;
+      if (a1 === b1) {
+        const ca = new Map(), cb = new Map(); for (let i = p; i < a1; i++) { ca.set(A[i], (ca.get(A[i]) || 0) + 1); cb.set(B[i], (cb.get(B[i]) || 0) + 1); }
+        let start = -1; // the last anchor, with every line since then in place
+        for (let i = p; i < a1; i++) {
+          if (A[i] !== B[i]) { start = -1; continue; }
+          if (ca.get(A[i]) === 1 && cb.get(A[i]) === 1) { for (let j = start < 0 ? i : start; j <= i; j++) rev[j] = j; start = i; }
+        }
+      }
+    }
+    return rev;
+  }
+  function rememberImport() { // the boxes as they are now become the baseline of the filled positions
+    const x = window.FC_IMPORT; pasted = [false, false]; pendingPaste.learn = pendingPaste.fore = false;
+    if (!x) { base = null; return; }
+    const obj = { ...x }, text = [$('learn').value, $('fore').value];
+    // decided: for each text seen, 'edit' or 'new' (new data, after a paste over the whole box); a typed edit keeps the
+    // decision of the text it changes; undo and redo find the decision of the text they bring back
+    base = { obj, text, cells: text.map(t => cellsOf(t) || []), view: obj, viewText: text, decided: [new Map(), new Map()], last: ['edit', 'edit'], cleared: false, note: null, ui: null };
+    Object.defineProperty(obj, 'isCurrent', { value: () => $('learn').value === text[0] && $('fore').value === text[1] });
+    window.FC_IMPORT = obj;
+    if ((obj.untrackedFilled?.learn || 0) + (obj.untrackedFilled?.forecast || 0)) filledNote = provenanceNote(obj);
+  }
+  function reconcile() { // brings window.FC_IMPORT to the boxes as they are now
+    const x = window.FC_IMPORT;
+    if (!x && !(base && base.cleared)) { base = null; return; }
+    if (x && (!base || (x !== base.obj && x !== base.view))) { rememberImport(); return; } // set by another path: it describes the boxes now
+    const text = [$('learn').value, $('fore').value];
+    for (const s of [0, 1]) if (text[s] === base.viewText[s]) pasted[s] = false; // a box holding the text already read (a paste of the same text, an undone paste): its decision stands
+    if (text[0] === base.viewText[0] && text[1] === base.viewText[1]) return;
+    if (base.note === null) base.note = filledNote; // the note shown before the first edit
+    if (text[0] === base.text[0] && text[1] === base.text[1]) { // every edit undone
+      pasted = [false, false]; base.last = ['edit', 'edit']; base.cleared = false;
+      base.view = base.obj; base.viewText = base.text; window.FC_IMPORT = base.obj; filledNote = base.note; return;
+    }
+    const now = text.map((t, s) => t === base.text[s] ? base.cells[s] : cellsOf(t));
+    if (now.some(c => !c)) return; // a date line half typed: the last state stays until the line is finished (Run and Fill refuse it meanwhile)
+    const o = base.obj, masks = [o.filledLearn || [], o.filledTest || []];
+    const maps = [0, 1].map(s => {
+      if (text[s] === base.text[s]) { pasted[s] = false; base.last[s] = 'edit'; return null; }
+      const key = textKey(text[s]); let d = base.decided[s].get(key), m = null;
+      if (d !== 'new') m = alignCells(base.cells[s], now[s]);
+      if (!d) {
+        if (pasted[s]) { // a paste over the whole box: new data unless at least 80 % of the values are found again
+          let kept = 0, unknown = false; for (const j of m) { if (j >= 0) kept++; else if (j === -2) unknown = true; }
+          if (unknown) { // too many differences for the line diff: count the values left in place
+            const A = base.cells[s], B = now[s]; let same = 0; for (let i = 0; i < Math.min(A.length, B.length); i++) if (A[i].k === B[i].k && A[i].v === B[i].v) same++;
+            kept = Math.max(kept, same);
+          }
+          d = kept >= 0.8 * Math.max(base.cells[s].length, now[s].length) ? 'edit' : 'new';
+        } else d = base.last[s];
+        base.decided[s].set(key, d);
+      }
+      pasted[s] = false; base.last[s] = d;
+      return d === 'new' ? 'new' : m;
+    });
+    if (maps[0] === 'new' && maps[1] === 'new') { // both boxes hold new data: no filled value, no file details (kept aside for an undo)
+      base.cleared = true; base.view = null; base.viewText = text; window.FC_IMPORT = null; filledNote = ''; return;
+    }
+    base.cleared = false;
+    const at = (s, i) => { const m = maps[s]; return m === null ? i : m === 'new' || i >= m.length ? -1 : m[i]; };
+    const oldN0 = base.cells[0].length, newN0 = now[0].length;
+    let joint = null; // a line cut from one box and pasted in the other: read both boxes as one sequence (when it matches more lines)
+    if (maps[0] && maps[0] !== 'new' && maps[1] && maps[1] !== 'new') { // two line maps (Int32Array)
+      const J = alignCells(base.cells[0].concat(base.cells[1]), now[0].concat(now[1])), own = [0, 1].reduce((n, s) => n + maps[s].filter(j => j >= 0).length, 0);
+      if (J.filter(j => j >= 0).length > own) joint = J;
+    }
+    const dest = (s, i) => { const own = [s, at(s, i)]; if (!joint) return own; const j = joint[(s ? oldN0 : 0) + i]; return j < 0 ? (own[1] >= 0 ? own : [s, j]) : j < newN0 ? [0, j] : [1, j - newN0]; }; // the joint reading only adds moves; it never drops a value its own box keeps
+    const kept = s => [0, 1].flatMap(r => masks[r].filter(Number.isInteger).map(i => dest(r, i))).filter(([b, j]) => b === s && j >= 0).map(([, j]) => j).sort((p, q) => p - q);
+    const lost = s => masks[s].filter(i => { if (!Number.isInteger(i)) return false; const d = dest(s, i)[1], v = base.cells[s][i]?.v; // -2: the diff gave up; -1 next to the same value kept: which of two equal lines was edited cannot be told
+      return d === -2 || d === -1 && [i - 1, i + 1].some(k => base.cells[s][k]?.v === v && dest(s, k)[1] >= 0); });
+    const matched = s => { const m = maps[s]; if (m === null) return now[s].length; if (m === 'new') return 0; let k = 0; for (const j of m) if (j >= 0) k++; return k; };
+    const fl = kept(0), ft = kept(1), oldN = base.cells[0].length, newN = now[0].length;
+    const u = { ...o, filledLearn: fl, filledTest: ft };
+    const untracked = (s, name) => maps[s] === 'new' ? 0 : (o.untrackedFilled?.[name] || 0) + lost(s).length; // new data: nothing left untracked
+    u.untrackedFilled = { learn: untracked(0, 'learn'), forecast: untracked(1, 'forecast') };
+    if (Array.isArray(o.provenance)) {
+      const offset = o.provenanceCoordinates === 'current-series' ? 0 : o.diagnostic ? Math.max(0, (o.counts?.retained || 0) - oldN - base.cells[1].length) : 0;
+      const inBoxes = i => Number.isInteger(i) && i >= 0 && i < oldN + base.cells[1].length; // a position cut at the import is not in the boxes
+      const conv = i => { if (!inBoxes(i)) return null; const s = i < oldN ? 0 : 1, [b, j] = dest(s, s ? i - oldN : i); return j >= 0 ? (b ? newN : 0) + j : null; };
+      const active = [new Set(fl), new Set(ft)];
+      u.provenance = o.provenance.flatMap(r => {
+        const index = conv(r.index - offset); if (index == null) return [];
+        const s = index < newN ? 0 : 1, local = s ? index - newN : index; if (!active[s].has(local)) return [];
+        const donor = r.donorIndex == null ? null : conv(r.donorIndex - offset), inside = r.donorIndex != null && inBoxes(r.donorIndex - offset);
+        return [{ ...r, sourceIndex: r.sourceIndex ?? r.index, sourceDonorIndex: r.sourceDonorIndex ?? r.donorIndex, index, donorIndex: donor,
+          donorChangedAfterFill: !!(r.donorChangedAfterFill || (inside && donor == null)), date: now[s][local]?.s ?? r.date }];
+      });
+      u.provenanceCoordinates = 'current-series';
+    }
+    // one summary per edited series since the baseline (not one per keystroke)
+    u.manualEdits = [...(o.manualEdits || []), ...[0, 1].filter(s => maps[s] !== null).map(s => ({ series: s ? 'forecast' : 'learn',
+      previousLength: base.cells[s].length, length: now[s].length, changedValues: now[s].length - matched(s), filledPositionsRemoved: masks[s].length - (s ? ft : fl).length,
+      positionsNoLongerTracked: lost(s), ...(maps[s] === 'new' ? { replacedByPaste: true } : {}) }))];
+    u.fillAttemptUnchanged = o.fillAttemptUnchanged !== false && [0, 1].every(s => maps[s] === null || (maps[s] !== 'new' && now[s].length === base.cells[s].length && matched(s) === now[s].length));
+    u.counts = { ...o.counts, learning: newN, test: now[1].length, filledLearn: fl.length, filledTest: ft.length,
+      unresolved: now.reduce((n, c) => n + c.filter(x => x.v === 'NaN').length, 0) };
+    u.counts.filled = fl.length + ft.length;
+    u.counts.filledPercent = 100 * u.counts.filled / Math.max(1, newN + now[1].length);
+    u.firstTestDate = now[1][0]?.s ?? null;
+    Object.defineProperty(u, 'isCurrent', { value: () => $('learn').value === text[0] && $('fore').value === text[1] });
+    base.view = u; base.viewText = text; window.FC_IMPORT = u; filledNote = provenanceNote(u);
+  }
+  function provenanceError() { reconcile(); return ''; } // kept for its callers: filled positions follow every edit and never block
+  function provenanceNote(x) {
+    const lost = (x.untrackedFilled?.learn || 0) + (x.untrackedFilled?.forecast || 0);
+    if (lost) return `⚠ Filled values no longer tracked after an edit: ${lost} original filled position(s) could not be matched. Your edited data are used as supplied. ${(x.filledTest || []).length} other, still tracked filled test value(s) remain excluded from scores. Use Fill for any remaining gaps or missing values.`;
+    return `ℹ Edited data: ${(x.filledLearn || []).length} filled learning value(s) and ${(x.filledTest || []).length} filled test value(s) remain tracked. Filled test values are left out of every score; only changed values lose their previous filled status.`;
+  }
+  const filledTestNow = () => { reconcile(); const x = window.FC_IMPORT; if (!x || !Array.isArray(x.filledTest) || (typeof x.isCurrent === 'function' && !x.isCurrent())) return []; return x.filledTest.filter(Number.isInteger); }; // isCurrent false only while a date line is half typed (Run is refused then)
   // The example list shows what the boxes hold: an imported file or pasted data is not the example still selected (Cyril, 2026-12-05)
   // smallest learning series the page accepts (same rule as the Run check); the import window uses it to warn (Codex review, 2026-12-05)
   // Cyril, 2026-12-05: at least 200 learning values (was 5 x (max(lags, 48) + h + T) + 100, which refused
@@ -477,9 +950,52 @@
     if (!o) { o = document.createElement('option'); o.id = 'exOwn'; o.value = '__own'; $('exsel').prepend(o); }
     o.textContent = text; $('exsel').value = '__own'; $('exlabel').classList.toggle('imported', !!imported);
   }
-  window.addEventListener('fc-import-applied', e => { const d = (e.detail && e.detail.sourceDetails) || {}; markSource(`Imported file: ${d.fileName || 'file'} · ${d.variableLabel || String(d.variable || '').split('/').pop()}${d.unit ? ' (' + VF.unitText(d.unit) + ')' : ''}`, true); showVariableInfo(d); });
-  $('learn').addEventListener('input', e => { if (e.isTrusted) { $('exlabel').textContent = ''; window.FC_IMPORT = null; markSource('Your own data (pasted)'); showVariableInfo(null); } maxLearn = 10000; filledNote = ''; count('learn', 'nlearn'); syncGap(); });
-  $('fore').addEventListener('input', e => { if (e.isTrusted) { $('exlabel').textContent = ''; window.FC_IMPORT = null; markSource('Your own data (pasted)'); showVariableInfo(null); } count('fore', 'nfore'); syncGap(); });
+  window.addEventListener('fc-import-applied', e => { rememberImport(); filledNote = ''; choosePeriod(); const d = (e.detail && e.detail.sourceDetails) || {}; markSource(`Imported file: ${d.fileName || 'file'} · ${d.variableLabel || String(d.variable || '').split('/').pop()}${d.unit ? ' (' + VF.unitText(d.unit) + ')' : ''}`, true); showVariableInfo(d); });
+  const seriesEdited = id => {
+    if (id === 'learn' && pendingPaste.learn && pendingPaste.learn.old !== $('learn').value && periodChoice && periodChoice.step === undefined) { periodChoice = null; periodReset = true; } // new data: a period chosen while the old dates could not be read is not theirs
+    if (pendingPaste[id]) { pasted[id === 'learn' ? 0 : 1] = true; pendingPaste[id] = false; }
+    if (base && !base.ui && window.FC_IMPORT === base.obj && base.viewText === base.text) // the labels before the first edit
+      base.ui = { exlabel: $('exlabel').textContent, own: $('exOwn') ? $('exOwn').textContent : '', imported: $('exlabel').classList.contains('imported'), sel: $('exsel').value, variable: shownVariableSource };
+    reconcile();
+    if (base && base.ui && window.FC_IMPORT === base.obj) { // every edit undone: the labels come back
+      markSource(base.ui.own, base.ui.imported); if (!base.ui.own) $('exsel').value = base.ui.sel; $('exlabel').textContent = base.ui.exlabel; showVariableInfo(base.ui.variable); return;
+    }
+    $('exlabel').textContent = '';
+    const x = window.FC_IMPORT, lost = x ? (x.untrackedFilled?.learn || 0) + (x.untrackedFilled?.forecast || 0) : 0;
+    markSource(x ? lost ? 'Your data (edited; some filled values no longer tracked)' : 'Your data (edited; filled values tracked)' : 'Your own data (pasted)', !!x);
+    if (!x) { filledNote = ''; showVariableInfo(null); }
+    else if (!shownVariable && base && base.ui && base.ui.variable) showVariableInfo(base.ui.variable); // the file details came back with an undo
+  };
+  // text pasted, dropped or typed over the whole box (or into an empty box) brings new data; seen before the edit, with the selection
+  for (const id of ['learn', 'fore']) $(id).addEventListener('beforeinput', e => { const el = $(id), v = el.value || '';
+    pendingPaste[id] = String(e.inputType || '').startsWith('insert') && !v.slice(0, el.selectionStart ?? 0).trim() && !v.slice(el.selectionEnd ?? v.length).trim() ? { old: v } : false; }); // keeps the text before, to tell new data from the same text
+  // 1.9.0 (U7): with long series (both boxes together over 400,000 characters, about 2 × 15,000 dated lines), the data check waits
+  // 300 ms after the last keystroke; the filled positions are followed at once. Run, Fill and Save do the waiting check first.
+  let checkTimer = 0, checkPending = false;
+  function flushChecks() { clearTimeout(checkTimer); if (!checkPending) return; checkPending = false; count('learn', 'nlearn'); count('fore', 'nfore'); syncGap(); }
+  const checkLater = (e, now) => { if (!e.isTrusted || $('learn').value.length + $('fore').value.length < 400000) { flushChecks(); now(); return; } checkPending = true; clearTimeout(checkTimer); checkTimer = setTimeout(flushChecks, 300); };
+  const lines = t => { let n = 0, k = -1; while ((k = t.indexOf('\n', k + 1)) >= 0) n++; return n + 1; };
+  // 1.9.0 hidden tricks (Cyril, 2026-12-09, "just a glitch, nothing else changes"), for this visit only, engine unchanged:
+  // five quick clicks on "10,000" under a box allow 50,000 values per series, pasted or imported (the limit of a job file or link);
+  // Ctrl+Y outside a text field switches the parallel mode on or off (worker.js: one worker per model, up to 4 processor cores; same results).
+  let unlocked = false, parallelOn = false;
+  const unlock = () => {
+    if (unlocked) return; unlocked = true; maxLearn = 50000; window.FC_maxSeries = 50000; // read by the import window (one or two files)
+    document.querySelectorAll('.fc-cap').forEach(x => { x.textContent = '50,000'; x.classList.add('fc-on'); }); document.querySelectorAll('.fc-cap2').forEach(x => { x.textContent = '100,000'; x.classList.add('fc-on'); });
+    for (const id of ['learn', 'fore']) $(id).placeholder = $(id).placeholder.replace('(up to 10,000)', '(up to 50,000)');
+    document.querySelectorAll('.fc-unlock').forEach(x => { x.textContent = '50,000'; x.classList.add('fc-on', 'fc-glitch'); setTimeout(() => x.classList.remove('fc-glitch'), 900); });
+    $('status').textContent = 'Long series unlocked for this visit: up to 50,000 values per series. Runs take longer.';
+  };
+  document.querySelectorAll('.fc-unlock').forEach(el => { let n = 0, t0 = 0; el.addEventListener('click', () => { const now = Date.now(); n = now - t0 < 1500 ? n + 1 : 1; t0 = now; if (n >= 5) unlock(); }); });
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'y' || (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]'))) return; // in a box, Ctrl+Y stays "redo"
+    e.preventDefault(); parallelOn = !parallelOn; if ($('fcStar')) $('fcStar').hidden = !parallelOn; const cores = Math.min(4, navigator.hardwareConcurrency || 1);
+    $('status').textContent = parallelOn ? `Parallel mode on for this visit: the models run on up to ${cores} processor core${cores > 1 ? 's' : ''} at once (Ctrl+Y again: off). Same results.` : 'Parallel mode off: one processor core.';
+    $('status').classList.add('fc-glitch'); setTimeout(() => $('status').classList.remove('fc-glitch'), 900);
+  });
+  const relimit = () => { if (!unlocked && maxLearn > 10000 && lines($('learn').value) <= 10000 && lines($('fore').value) <= 10000) maxLearn = 10000; }; // an edited job keeps its limit while one of its series is longer than 10,000 values (Cyril, 2026-12-09: jobs keep 50,000)
+  $('learn').addEventListener('input', e => { if (e.isTrusted) seriesEdited('learn'); relimit(); checkLater(e, () => { count('learn', 'nlearn'); syncGap(); }); });
+  $('fore').addEventListener('input', e => { if (e.isTrusted) seriesEdited('fore'); relimit(); checkLater(e, () => { if (e.isTrusted) count('learn', 'nlearn'); count('fore', 'nfore'); syncGap(); }); });
   function syncSearch() {
     const size=$('inputSize').value;
     $('optIn').checked=size==='auto';
@@ -560,7 +1076,7 @@
     const r = readT(), none = !r.error && r.T === 0;
     ['weeklyL', 'prepProfL'].forEach(id => $(id).classList.toggle('off', none || !!r.error));
     lockCycle(none); if ($('learn').value.trim()) qc('learn'); if ($('fore').value.trim()) qc('fore');
-    if (none) { $('weekly').checked = false; $('annual').checked = false; const pp = document.querySelector('input[name="prep"][value="profile"]'); if (pp.checked) document.querySelector('input[name="prep"][value="none"]').checked = true; }
+    if (none) { $('weekly').checked = false; $('annual').checked = false; const pp = document.querySelector('input[name="prep"][value="profile"]'); if (pp.checked) document.querySelector('input[name="prep"][value="standard"]').checked = true; }
     const lb = r.error ? null : E.inputOptions(r.T), capped = !r.error && r.T > 500, short = !r.error && r.T > 0 && r.T < 8;
     $('Thint').textContent = r.error ? 'Enter a whole number of steps, or none.' : none
       ? 'Non-periodic: no clock inputs; cyclic models are set aside. Inputs: 3, 8, 16 or 32 lags (no period, so no natural scale: up to 32 past values).'
@@ -571,15 +1087,15 @@
     $('optInL').textContent = none || short ? `Inputs: ${lb.join(', ')} lags` : capped ? `Inputs: ${lb.join(', ')} lags` : 'Inputs: 1/10, 1/4, 1/2, 1 period';
     syncAnnual();
     // the clock inputs actually given to the AR and the ELMs: sin/cos of the hour, plus the week and the day in the year when ticked
-    const extra = (!none && !r.error ? [$('weekly').checked ? ' + day of the week (1 to 7)' : '', $('annual').checked ? ' + day of the year (365.25 days)' : ''] : []).join('');
+    const extra = (!none && !r.error ? [$('weekly').checked ? ' + day of the week (1 to 7)' : '', $('annual').checked ? ' + day of the year (365 days)' : ''] : []).join('');
     $('Thint').textContent = $('Thint').textContent.replace('CLOCKX', extra);
     syncSelectionControls();
   }
-  $('T').addEventListener('input', () => { syncPeriod(); syncGap(); }); // the questions follow the period when there are no dates
+  $('T').addEventListener('input', e => { if (e.isTrusted !== false) choosePeriod(); syncPeriod(); syncGap(); }); // the questions follow the period when there are no dates
   $('weekly').addEventListener('change', syncPeriod); $('annual').addEventListener('change', syncPeriod);
-  $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; syncPeriod(); syncGap(); });
+  $('Tquick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || $('T').disabled) return; $('T').value = b.dataset.v; choosePeriod(); syncPeriod(); syncGap(); });
 
-  const EXAMPLES = { 'quetta-ghi': ['example-quetta-ghi.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['quetta-ghi'], { scoreOn: 'day', night: 'sun', lat: 30.2708, lon: 66.9398, start: '2015-09-18T00:00Z', stamp: 'start' }], 'quetta-t2': ['example-quetta-t2.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['quetta-t2'], null], bike: ['example-bike.js?v=1.8.0', () => (self.PRED_EXAMPLES || {}).bike, null], bidmc: ['example-bidmc.js?v=1.8.0', () => (self.PRED_EXAMPLES || {}).bidmc, null], 'covid-idf': ['example-covid-idf.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['covid-idf'], null], 'deaths-ew': ['example-deaths-ew.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['deaths-ew'], null], 'retail-uk': ['example-retail-uk.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['retail-uk'], null], 'cpi-us': ['example-cpi-us.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['cpi-us'], null], 'ip-us': ['example-ip-us.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['ip-us'], null], 'online-retail': ['example-online-retail.js?v=1.8.0', () => (self.PRED_EXAMPLES || {})['online-retail'], null], ghi: ['example-ghi.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.7.1', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
+  const EXAMPLES = { 'quetta-ghi': ['example-quetta-ghi.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['quetta-ghi'], { scoreOn: 'day', night: 'sun', lat: 30.2708, lon: 66.9398, start: '2015-09-18T00:00Z', stamp: 'start' }], 'quetta-t2': ['example-quetta-t2.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['quetta-t2'], null], bike: ['example-bike.js?v=1.9.0', () => (self.PRED_EXAMPLES || {}).bike, null], bidmc: ['example-bidmc.js?v=1.9.0', () => (self.PRED_EXAMPLES || {}).bidmc, null], 'covid-idf': ['example-covid-idf.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['covid-idf'], null], 'deaths-ew': ['example-deaths-ew.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['deaths-ew'], null], 'retail-uk': ['example-retail-uk.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['retail-uk'], null], 'cpi-us': ['example-cpi-us.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['cpi-us'], null], 'ip-us': ['example-ip-us.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['ip-us'], null], 'online-retail': ['example-online-retail.js?v=1.9.0', () => (self.PRED_EXAMPLES || {})['online-retail'], null], ghi: ['example-ghi.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).ghi, { scoreOn: 'day', night: 'sun', lat: 44.0128, lon: 20.9114, start: '2023-09-01T00:00Z', stamp: 'start' }], edf: ['example.js?v=1.7.1', () => self.PRED_EXAMPLE, null], gti: ['example-gti.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).gti, { scoreOn: 'day', night: 'observed' }], sunspots: ['example-sunspots.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).sunspots, null], eurusd: ['example-eurusd.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).eurusd, null], us10y: ['example-us10y.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).us10y, null], dkasc: ['example-dkasc.js?v=1.7.1', () => (self.PRED_EXAMPLES || {}).dkasc, { scoreOn: 'day', night: 'sun', lat: -23.762, lon: 133.875, start: '2021-02-25T14:35Z', stamp: 'end' }] };
   const markSun = () => { const sun = $('solar').checked && $('solNight').value === 'sun'; for (const id of ['solLat', 'solLon', 'solStart']) $(id).classList.toggle('need', sun && !$(id).value.trim()); };
   const syncSolar = () => { markSun(); $('solarBox').classList.toggle('hidden', !$('solar').checked); $('sunBox').classList.toggle('hidden', $('solNight').value !== 'sun'); for (const id of ['solStartTest', 'solStartTestL']) $(id).classList.toggle('hidden', !$('gap').checked); };
   $('dataViz').addEventListener('toggle', drawDataViz); $('solar').addEventListener('change', drawDataViz); document.querySelectorAll('input[name=prep]').forEach(r => r.addEventListener('change', drawDataViz)); $('T').addEventListener('input', drawDataViz); $('T').addEventListener('change', drawDataViz); $('gap').addEventListener('change', drawDataViz);
@@ -618,7 +1134,7 @@
     const load = () => {
       const x = annualPreset ? annualExample(get(), sol) : get();
       filledNote = ''; window.FC_IMPORT = null; $('gap').checked = false; if (gapT !== null) { $('T').disabled = false; gapT = null; } // an example follows its learning series: no leftover "not right after"
-      const dl = (v, d) => d ? v.map((y, i) => d[i] + ';' + y) : v; $('learn').value = dl(x.learn, x.dates && x.dates.learn).join('\n'); $('fore').value = dl(x.forecast, x.dates && x.dates.forecast).join('\n'); $('T').value = x.T; $('weekly').checked = !!x.weekly; count('learn', 'nlearn'); count('fore', 'nfore'); $('annual').checked = !!x.annual; syncPeriod(); // the example's cycles before the hint is written
+      const dl = (v, d) => d ? v.map((y, i) => d[i] + ';' + y) : v; $('learn').value = dl(x.learn, x.dates && x.dates.learn).join('\n'); $('fore').value = dl(x.forecast, x.dates && x.dates.forecast).join('\n'); $('T').value = x.T; choosePeriod(); rememberImport(); $('weekly').checked = !!x.weekly; count('learn', 'nlearn'); count('fore', 'nfore'); $('annual').checked = !!x.annual; syncPeriod(); // the example's cycles before the hint is written
       setSolar(sol); markSource(null); showVariableInfo(VF.preset(requested)); if ([...$('exsel').options].some(o => o.value === requested)) $('exsel').value = requested; $('exlabel').textContent = x.label; count('learn', 'nlearn'); count('fore', 'nfore'); syncGap(); then && then();
     };
     if (get()) return load();
@@ -633,6 +1149,15 @@
     if (!$('solar').checked) return null;
     const o = { scoreOn: $('solScore').value, cvOn: $('solCv').value, night: $('solNight').value };
     if (o.night !== 'sun') return o;
+    // The physical sampling step survives an explicit non-periodic choice.
+    // The engine already accepts solar.stepMin; T only controls model cycles.
+    // Only an intraday step that divides the day is a sampling step for the sun position (daily or longer data: no night to find).
+    // With dates, the step comes from the dates only (T is used only for a series without dates).
+    const cadence = dateCadence(splitDates($('learn').value));
+    if (cadence) {
+      if (cadence.monthly || cadence.step >= DAYMS || DAYMS % cadence.step || cadence.step % 60000) return { error: `Sun position: the dates give one value per ${stepName(cadence.step, cadence.monthly)}; the sun position needs a time step shorter than one day that divides the day (1 hour, 15 min, 5 min…). Choose observed zeros or no night rule.`, field: 'solNight' };
+      o.stepMin = cadence.step / 60000;
+    }
     const lat = $('solLat').value.trim(), lon = $('solLon').value.trim(), start = $('solStart').value.trim();
     if (lat === '' || !(Math.abs(+lat) <= 90)) return { error: 'Sun position: give the latitude of the site, in degrees between -90 and 90 (north positive), or choose "observed zeros".', field: 'solLat' };
     if (lon === '' || !(Math.abs(+lon) <= 180)) return { error: 'Sun position: give the longitude of the site, in degrees between -180 and 180 (east positive).', field: 'solLon' };
@@ -642,18 +1167,20 @@
     return Object.assign(o, { lat: +lat, lon: +lon, start, stamp: $('solStamp').value }, $('gap').checked ? { startTest } : {});
   }
   function readJob() {
+    flushChecks(); // 1.9.0 (U7): a data check still waiting after a keystroke is done now
     $('err').classList.remove('on');
-    for (const [id, name] of [['learn', 'Learning series'], ['fore', 'Test series']]) { const A = analyse(id), k = A && A.checks.find(c => !c[0]); if (k) { qc(id); return fail(`${name}: ${k[2]} (see the data check under the box).`); } }
+    const editError = provenanceError(); if (editError) return fail(editError);
+    for (const [id, name] of [['learn', 'Learning series'], ['fore', 'Test (observed)']]) { const A = analyse(id), k = A && A.checks.find(c => !c[0]); if (k) { qc(id); return fail(`${name}: ${k[2]} (see the data check under the box).`); } }
     const L = E.parse(seriesText('learn'), 'Learning series', maxLearn); if (L.error) return fail(L.error);
     if (L.values.length > 10000) $('status').textContent = `Long learning series (${L.values.length.toLocaleString('en')} values): the search can take several minutes.`;
-    const F = E.parse(seriesText('fore'), 'Test series', maxLearn); if (F.error) return fail(F.error);
+    const F = E.parse(seriesText('fore'), 'Test (observed)', maxLearn); if (F.error) return fail(F.error);
     const P = readT(); if (P.error) return fail(P.error);
     const T = P.T, h = Number($('horizon').value);
     if (!Number.isInteger(h) || h < 1 || h > 100) return fail(`Horizon: "${$('horizon').value}" is not a whole number of lags between 1 and 100.`);
     const lbOpts = E.inputOptions(T), lbMax = Math.max(...lbOpts);
     const need = learnNeed(T, h);
     if (L.values.length < need) return fail(`Learning series: ${L.values.length.toLocaleString('en')} values; at least ${need.toLocaleString('en')} are needed (200, and 3 times the longest input window of ${lbMax} values${T ? ` for period ${T}` : ''} + horizon + 50)${T >= 100 ? '. Or choose a shorter period, or none' : ''}. Use a longer learning series${window.FC_IMPORT ? ' (a larger learning share in Import a file)' : ''}${h > 1 ? ', or lower the horizon' : ''}.`);
-    if (F.values.length < h + 1) return fail(`Test series: ${F.values.length} values; at least ${h + 1} are needed to score horizon ${h}.`);
+    if (F.values.length < h + 1) return fail(`Test (observed): ${F.values.length} values; at least ${h + 1} are needed to score horizon ${h}.`);
     if (L.values.every(v => v === L.values[0])) return fail('Learning series: all values are equal; there is nothing to forecast.');
     if (!$('asym').checked) { const c = +$('cov').value; if (!(c >= 10 && c <= 99)) return fail('Nominal coverage: enter a value between 10 and 99 %.'); }
     const qlo = +$('qlo').value / 100, qhi = +$('qhi').value / 100;
@@ -664,11 +1191,17 @@
     if (!Number.isInteger(selection.keep) || selection.keep < 1 || selection.keep > 99) return fail('Percentage kept: enter a whole number from 1 to 99.');
     if (selection.method !== 'none' && !E.FEATURE_SELECTION_PREVIEW) return fail('This local preview has not loaded its input-selection engine. No filtered run was started.');
     const sol = solarCfg(); if (sol && sol.error) { fail(sol.error); if (sol.field) setTimeout(() => $(sol.field).focus(), 400); return; }
-    if (sol && sol.night === 'sun' && 1440 % T) return fail('Sun position: the period T must divide one day (24 for hourly steps, 96 for 15 min, 288 for 5 min), so that the step is known.');
+    if (sol && sol.night === 'sun' && !(sol.stepMin > 0) && !(T >= 2 && 1440 % T === 0)) { // T steps per day (minutes)
+      return fail('Sun position: the time step is unknown. Use a dated series, set a period that gives the sampling step (24 for hourly, 96 for 15 min, 288 for 5 min), or choose observed zeros / no night rule.');
+    }
+    // 1.9.0 (U2): with dates and one period = one day, the day of the week (and of the year) changes at midnight of the
+    // dates as written: dayShift = the place of the first learning value in its day, in steps.
+    const dayShift = (() => { const D = splitDates($('learn').value), c = dateCadence(D); if (!c || c.monthly || T < 2 || c.step * T !== DAYMS) return 0;
+      const S = stamps(D.dates); return Math.floor(((((S.t[0] + S.off) % DAYMS) + DAYMS) % DAYMS) / c.step) % T; })();
     // Negative measurements of a solar series with clip on: set to 0 by the engine (E.clipMeasurements), one rule for page and API.
     return {
       train: L.values, test: F.values, models,
-      cfg: { T, gap: $('gap').checked, gapSameDay: $('gap').checked && $('sameDay').checked && $('sameHour').checked, weekly: $('weekly').checked, annual: $('annual').checked, horizons: [h], lbOpts, pca: selection.method === 'pca', pcaVar: selection.keep / 100, inputSelection: selection,
+      cfg: { T, gap: $('gap').checked, gapSameDay: $('gap').checked && $('sameDay').checked && $('sameHour').checked, ...($('gap').checked && gapWeek !== null ? { gapSameWeekday: $('sameHour').checked && gapWeek } : {}), ...(dayShift ? { dayShift } : {}), weekly: $('weekly').checked, annual: $('annual').checked, horizons: [h], lbOpts, pca: selection.method === 'pca', pcaVar: selection.keep / 100, inputSelection: selection,
         opt: { inputs: $('optIn').checked, neurons: $('optNh').checked, ridge: $('optLam').checked, smooth: $('optSm').checked },
         nhOpts: [10, 50, 100, 500], ncand: 5, ncandFixed: 5, // every ELM keeps the best of 5 random hidden layers, for each input size tried when searched (Cyril, 2026-11-26: 30 made runs 6 to 30 times longer)
         lbFixed: lbOpts[+$('lbFix').value], nhFixed: +$('nhFix').value, lamFixed: +$('lamFix').value,
@@ -693,7 +1226,7 @@
     job = nj; result = null; ran = API.snapshot(); $('results').classList.add('hidden'); $('kpis').innerHTML = ''; $('err').classList.remove('on'); // nothing from the previous run stays on screen
     $('go').disabled = true; $('stop').disabled = false; $('barfill').style.width = '0';
     $('status').textContent = 'Starting…'; t0 = performance.now();
-    try { worker = new Worker('worker.js?v=1.8.0'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
+    try { worker = new Worker('worker.js?v=1.9.0'); } catch (e) { reset(); return fail('Open this page through a web server (not as a local file) so that the computation can run in the background.'); }
     worker.onmessage = e => {
       const m = e.data;
       if (m.type === 'progress') { $('barfill').style.width = (100 * m.f).toFixed(1) + '%'; $('status').textContent = `${Math.round(100 * m.f)} % · ${m.text}`; }
@@ -701,7 +1234,7 @@
       else if (m.type === 'error') { reset(); $('status').textContent = 'Stopped on an error.'; fail(m.message); API.error(m.message); }
     };
     worker.onerror = e => { reset(); fail((e.message || 'unknown error') + '. Please report it with the settings used.', 'Computation error'); API.error(e.message || 'unknown error'); };
-    worker.postMessage(job);
+    worker.postMessage(parallelOn ? { ...job, cfg: { ...job.cfg, parallelWorkers: true } } : job); // Ctrl+Y: parallel mode, sent to the worker only (exports unchanged)
   }
   $('stop').addEventListener('click', () => { if (worker) worker.terminate(); reset(); $('status').textContent = 'Stopped.'; });
   function reset() { $('go').disabled = false; $('stop').disabled = true; worker = null; }
@@ -717,13 +1250,26 @@
     if (result.skipped.length) fail(result.skipped.map(s => `• ${s.name || s.id}: ${s.why}`).join('\n'), 'Set aside on this series');
     const h = H();
     $('pmsel').innerHTML = live(h).map(id => `<label style="--c:${col(id)}"><input type="checkbox" value="${id}" checked><span class="sw"></span>${E.MODELS[id].name}</label>`).join('');
-    $('win').max = Math.max(0, h.y.length - winLen()); $('win').value = $('win').max;
+    viewFor(h).reset(); syncView();
+    inputInspector?.invalidate();
     draw();
     $('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  const winLen = () => { const T = job.cfg.T || 24; return Math.min(3 * T, Math.max(T, 150)); }; // 3 periods, at most 150 steps (one period if longer), so that the plot stays readable and scrolls
-  $('pmsel').addEventListener('change', () => { drawSeries(); drawDx(); });
-  $('win').addEventListener('input', () => { drawSeries(); if (on('fan')) PLOT.fan($('dx-fan'), H(), shown(H())); });
+  // UI prototype: one result-keyed window for the deterministic and interval plots.
+  const views = new WeakMap();
+  const defaultWindow = () => { const T = job.cfg.T || 24; return Math.min(3*T, Math.max(T,150)); };
+  function viewFor(h=H()) { if(!views.has(h))views.set(h,new FrugalCastPlots.Viewport(h.y.length,defaultWindow()));return views.get(h); }
+  const winLen = () => viewFor().span;
+  function syncView(){const v=viewFor();$('win').max=Math.max(0,v.total-v.span);$('win').value=v.start;$('plotWindow').value=v.span;$('plotWindow').max=v.total;$('plotWindow').min=Math.min(2,v.total);$('plotWindow').disabled=v.total<2;$('plotZoomIn').disabled=v.span<=2;$('plotZoomOut').disabled=v.span>=v.total;}
+  function viewChanged(){syncView();drawSeries();if(on('fan'))PLOT.fan($('dx-fan'),H(),shown(H()));bindBrushes();}
+  function bindBrushes(){FrugalCastPlots.brush($('series'),()=>viewFor(),viewChanged);FrugalCastPlots.brush($('dx-fan'),()=>viewFor(),viewChanged);}
+  $('pmsel').addEventListener('change',()=>{drawSeries();drawDx();});
+  $('win').addEventListener('input',()=>{viewFor().pan(+$('win').value);viewChanged();});
+  $('plotWindow').addEventListener('change',()=>{viewFor().resize(+$('plotWindow').value);viewChanged();});
+  $('plotWindow').addEventListener('input',()=>{const n=+$('plotWindow').value;if(Number.isInteger(n)&&n>=Math.min(2,viewFor().total)&&n<=viewFor().total){viewFor().resize(n);viewChanged();}});
+  $('plotZoomIn').addEventListener('click',()=>{viewFor().zoom(.5);viewChanged();});
+  $('plotZoomOut').addEventListener('click',()=>{viewFor().zoom(2);viewChanged();});
+  $('plotReset').addEventListener('click',()=>{viewFor().reset();viewChanged();});
   document.querySelectorAll('.dx').forEach(c => c.addEventListener('change', drawDx));
   const on = k => document.querySelector(`.dx[value="${k}"]`).checked;
   function draw() { kpis(); table(); drawSeries(); drawDx(); }
@@ -795,7 +1341,7 @@
     }).join('');
     const T = (m.tried || []).slice().sort((a, b) => a.cvRmse - b.cvRmse), keysT = T.length ? Object.keys(T[0]).filter(k => !['cv','cvRmse','cvFolds',...featureKeys].includes(k)) : [];
     const canNormalize = Number.isFinite(m.cvDen) && m.cvDen > 0;
-    const tried = T.length ? `<details class="tried"><summary>${T.length} configurations tested</summary><table><thead><tr>${keysT.map(k => `<th title="${title(k)}">${lab(k)}</th>`).join('')}<th>RMSE</th>${canNormalize ? '<th>nRMSE</th>' : ''}</tr></thead><tbody>${T.map((o, i) => `<tr${i ? '' : ' class="kept"'}>${keysT.map(k => `<td>${typeof o[k] === 'number' ? +o[k].toPrecision(4) : o[k]}</td>`).join('')}<td>${fmt(o.cvRmse)}</td>${canNormalize ? `<td>${Number.isFinite(o.cvRmse) ? (o.cvRmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}</tr>`).join('')}</tbody></table></details>` : '';
+    const tried = T.length ? `<details class="tried"><summary>Candidate search: ${T.length} candidates</summary><table><thead><tr>${keysT.map(k => `<th title="${title(k)}">${lab(k)}</th>`).join('')}<th>RMSE</th>${canNormalize ? '<th>nRMSE</th>' : ''}</tr></thead><tbody>${T.map((o, i) => `<tr${i ? '' : ' class="kept"'}>${keysT.map(k => `<td>${typeof o[k] === 'number' ? +o[k].toPrecision(4) : o[k]}</td>`).join('')}<td>${fmt(o.cvRmse)}</td>${canNormalize ? `<td>${Number.isFinite(o.cvRmse) ? (o.cvRmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}</tr>`).join('')}</tbody></table></details>` : '';
     const folds = m.cvFolds?.length ? `<details class="tried"><summary>Validation by fold (${H().cvValidation?.used ?? m.cvFolds.length} used)</summary><table><thead><tr><th scope="col">Fold</th><th scope="col">Points scored</th><th scope="col">RMSE</th>${canNormalize ? '<th scope="col">nRMSE</th>' : ''}<th scope="col">Bias</th></tr></thead><tbody>${m.cvFolds.map((f, i) => `<tr><th scope="row">${i + 1}</th><td>${fmt(f.n)}</td><td>${fmt(f.rmse)}</td>${canNormalize ? `<td>${Number.isFinite(f.rmse) ? (f.rmse / m.cvDen).toFixed(4) : '–'}</td>` : ''}<td>${fmt(f.bias)}</td></tr>`).join('')}</tbody></table><small>Fold k: fitted on blocks 1 to k of the learning series, scored on block k + 1. A fold with a larger error often covers a harder season. Bias = forecast − observation.${canNormalize ? ` Validation scale ${fmt(m.cvDen)}.` : ''}</small></details>` : '';
     const inputs = inputDescription(id, m).map(t => `<p class="feature-detail">${t.replace(/</g, '&lt;')}</p>`).join('');
     return `<div class="sets"><div class="row"><span>Selected settings</span><small>validation RMSE ${fmt(m.cvRmse)}</small></div>${rows || (id==='par'?'':'<div class="row set"><span>none (no setting)</span></div>')}${FrugalCastSettings.note(id)?'<p class="hint">'+FrugalCastSettings.note(id)+'</p>':''}${inputs}${attentionWeightsDetails(m.finalInputs?.attention,id)}${folds}${tried}</div>`;
@@ -899,9 +1445,11 @@
 
   // ---------- canvas helpers ----------
   function setup(cv, hgt) {
-    const r = window.devicePixelRatio || 1, w = cv.clientWidth || cv.parentNode.clientWidth;
-    cv.width = w * r; cv.height = hgt * r; cv.style.height = hgt + 'px';
-    const g = cv.getContext('2d'); g.scale(r, r); g.font = '12px system-ui,Segoe UI,sans-serif'; g.lineJoin = 'round'; return [g, w, hgt];
+    const r = cv.fcRatio || window.devicePixelRatio || 1, w = cv.fcWidth || cv.clientWidth || cv.parentNode.clientWidth;
+    const legend=cv.fcLegend||[],columns=w>=720?4:2,extra=legend.length?Math.ceil(legend.length/columns)*21+8:0;
+    cv.width=w*r;cv.height=(hgt+extra)*r;cv.style.height=(hgt+extra)+'px';
+    let g=cv.getContext('2d');if(cv.fcRecord){cv.fcScene=FrugalCastPlots.record(g,w,hgt+extra,r);g=cv.fcScene.context;}g.scale(r,r);if(cv.fcExport){g.fillStyle='#fff';g.fillRect(0,0,w,hgt+extra);}g.font='12px system-ui,Segoe UI,sans-serif';g.lineJoin='round';
+    if(extra){g.save();g.textBaseline='middle';legend.forEach((v,i)=>{const slot=w/columns,x=12+(i%columns)*slot,y=15+21*Math.floor(i/columns);g.strokeStyle=v.color;g.lineWidth=1.6;g.beginPath();g.moveTo(x,y);g.lineTo(x+20,y);g.stroke();mark(g,v.marker,x+10,y,v.color,3.2);g.fillStyle=INK;g.fillText(v.label,x+27,y,slot-42);});g.restore();g.translate(0,extra);}return [g,w,hgt];
   }
   const tick = v => { const a = Math.abs(v); return a >= 1000 ? Math.round(v).toLocaleString('en') : a >= 10 ? v.toFixed(0) : a >= 1 ? v.toFixed(1) : v.toFixed(2); };
   function yAxis(g, x0, y0, w, hh, lo, hi, n, f) {
@@ -931,17 +1479,17 @@
   const cen = (m, i, k) => { if(m.boxcox){const sc=m.sc?m.sc[i]:1,offset=(m.cph?m.cent[m.cph[i]]:m.cent)[k],z=m.boxcox.forecast[i]+(sc===0?0:offset*sc),v=E.boxcox.inverse(z,m.boxcox.boxcoxLambda);return m.low0&&v<0?0:v;} if (m.pred[i] === 0 && m.lo[i] === 0 && m.hi[i] === 0) return 0; const sc = m.sc ? m.sc[i] : 1, v = m.pred[i] + (sc === 0 ? 0 : (m.cph ? m.cent[m.cph[i]] : m.cent)[k] * sc); return m.low0 && v < 0 ? 0 : v; };
   function title(g, x, y, txt, c) { g.font = '600 13px system-ui,Segoe UI,sans-serif'; g.fillStyle = c; g.fillText(txt, x, y); g.font = '12px system-ui,Segoe UI,sans-serif'; }
 
-  function drawSeries() {
+  function drawSeries(canvas=$('series'), forcedIds=null) {
     if (!result) return;
-    const h = H(), a = +$('win').value, b = Math.min(h.y.length, a + winLen()), ms = shown(h);
+    const h=H(), v=viewFor(h), a=v.start, b=v.end, ms=forcedIds||shown(h);
     $('winlab').textContent = `forecasts ${(a + 1).toLocaleString('en')}–${b.toLocaleString('en')} of ${h.y.length.toLocaleString('en')}`;
     // deterministic view: all the ticked models on one plot, one colour and one marker each; the intervals are in the fan charts below
-    const [g, W] = setup($('series'), 420);
+    const [g,W,plotHeight]=setup(canvas,canvas.fcHeight||420);
     if (!ms.length) { g.fillStyle = MUTED; g.fillText('Tick at least one model above.', 20, 24); return; }
     let lo = Infinity, hi = -Infinity;
     for (let i = a; i < b; i++) { lo = Math.min(lo, h.y[i]); hi = Math.max(hi, h.y[i]); for (const id of ms) { lo = Math.min(lo, h.models[id].pred[i]); hi = Math.max(hi, h.models[id].pred[i]); } }
     [lo, hi] = pad(lo, hi);
-    const x0 = 64, pw = W - x0 - 14, y0 = 40, ph = 420 - y0 - 30, X = i => x0 + pw * (i - a) / Math.max(1, b - a - 1), Y = v => y0 + ph - ph * (v - lo) / (hi - lo);
+    const x0=64,pw=W-x0-14;g.font='12.5px system-ui,Segoe UI,sans-serif';let legendRows=1,used=0;for(const label of ['observed',...ms.map(id=>E.MODELS[id].name)]){const need=36+g.measureText(label).width;if(used&&used+need>pw){legendRows++;used=0;}used+=need;}const y0=22+18*legendRows,ph=plotHeight-y0-30, X = i => x0 + pw * (i - a) / Math.max(1, b - a - 1), Y = v => y0 + ph - ph * (v - lo) / (hi - lo);
     yAxis(g, x0, y0, pw, ph, lo, hi, 5);
     const T = job.cfg.T;
     if (T) for (let i = a; i < b; i++) if (h.t[i] % T === 0) { g.strokeStyle = '#d3dce5'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(i), y0); g.lineTo(X(i), y0 + ph); g.stroke(); g.setLineDash([]); }
@@ -954,8 +1502,8 @@
       for (let i = a; i < b; i += every) mark(g, mk, X(i), Y(m.pred[i]), c, 3.4);
     });
     // legend
-    let lx = x0; g.font = '12.5px system-ui,Segoe UI,sans-serif'; g.textBaseline = 'middle';
-    const item = (draw, txt) => { draw(lx + 11, 16); g.fillStyle = INK; g.fillText(txt, lx + 26, 16); lx += 36 + g.measureText(txt).width; };
+    let lx=x0,ly=16; g.font = '12.5px system-ui,Segoe UI,sans-serif'; g.textBaseline = 'middle';
+    const item=(draw,txt)=>{const need=36+g.measureText(txt).width;if(lx>x0&&lx+need>W-14){lx=x0;ly+=18;}draw(lx+11,ly);g.fillStyle=INK;g.fillText(txt,lx+26,ly);lx+=need;};
     item((x, y) => { g.strokeStyle = INK; g.lineWidth = 2.2; g.beginPath(); g.moveTo(x - 11, y); g.lineTo(x + 11, y); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); g.lineWidth = 1; }, 'observed');
     ms.forEach(id => { const c = col(id), mk = MARK[job.models.indexOf(id)]; item((x, y) => { g.strokeStyle = c; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x - 11, y); g.lineTo(x + 11, y); g.stroke(); g.lineWidth = 1; mark(g, mk, x, y, c, 3.6); }, E.MODELS[id].name); });
     g.textBaseline = 'alphabetic'; g.font = '12px system-ui,Segoe UI,sans-serif';
@@ -1029,10 +1577,12 @@
   function drawDx() {
     if(!result)return;
     const selected=[...document.querySelectorAll('.dx:checked')].map(c=>c.value),h=H(),ids=shown(h);
-    const card=k=>`<figure class="diagnostic-card" data-diagnostic="${k}"><h4>${plotNames[k]}</h4>${bestBand(k,h,ids)}${k==='fan'?'':plotLegend(ids)}<canvas id="dx-${k}"></canvas><figcaption>${CAP[k]}</figcaption>${diagnosticDetails(k,h,ids)}</figure>`;
+    const card=k=>`<figure class="diagnostic-card" data-diagnostic="${k}"><div class="toolbar"><h4>${plotNames[k]}</h4><span class="sp"></span>${FrugalCastPlots.exportMenu(k)}</div>${bestBand(k,h,ids)}${k==='fan'?'':plotLegend(ids)}<canvas id="dx-${k}"></canvas><figcaption>${CAP[k]}</figcaption>${diagnosticDetails(k,h,ids)}</figure>`;
     const keys=['rel','pit','qq','sc','hist','violin'].filter(k=>selected.includes(k));
-    $('dx').innerHTML=(selected.includes('fan')?'<div class="fan-plots">'+card('fan')+'</div>':'')+'<div class="diagnostic-grid">'+keys.map(card).join('')+'</div>';
+    $('fcFanHost').innerHTML=selected.includes('fan')?'<div class="fan-plots">'+card('fan')+'</div>':'';
+    $('dx').innerHTML='<div class="diagnostic-grid">'+keys.map(card).join('')+'</div>';
     for(const k of selected)if(PLOT[k])PLOT[k]($('dx-'+k),h,ids);
+    bindBrushes();
   }
   const CAP = {
     data: 'Learning and test values after preparation.',
@@ -1101,7 +1651,7 @@
       if (!cv) return;
       const panel = 220, [g, W] = setup(cv, Math.max(40, panel * ms.length + 6));
       if (!ms.length) { g.fillStyle = MUTED; g.fillText('Tick at least one model above.', 20, 24); return; }
-      const a = +$('win').value, b = Math.min(h.y.length, a + winLen()), x0 = 64, pw = W - 78, X = i => x0 + pw * (i - a) / Math.max(1, b - a - 1);
+      const v=viewFor(h),a=v.start,b=v.end,x0=64, pw = W - 78, X = i => x0 + pw * (i - a) / Math.max(1, b - a - 1);
       ms.forEach((id, k) => {
         const m = h.models[id], c = col(id), y0 = 6 + k * panel, ph = panel - 22;
         let lo = Infinity, hi = -Infinity, unbounded = false;
@@ -1242,7 +1792,7 @@
   // ---------- jobs from outside (API.md): #job= link, .json file (opened or dropped). ?job=<url> and postMessage removed (Cyril, 13 Nov. 2026): automation goes through FrugalCast Local ----------
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
-  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.8.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
+  const CITE = `Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.9.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717`;
   const API = (() => {
     let via = null, asked = false;
     const enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -1261,7 +1811,16 @@
     const arr = v => Array.isArray(v) ? v.join('\n') : String(v);
     function apply(j) {
       if (!j || typeof j !== 'object') throw new Error('the job is not a JSON object');
-      if ((j.learn == null) !== (j.forecast == null)) throw new Error('give both "learn" and "forecast", or neither (settings only)');
+      // Input alias only: preserve the historical forecast wire key on saved jobs/results.
+      if (j.test !== undefined) {
+        if (j.forecast !== undefined && JSON.stringify(j.forecast)!==JSON.stringify(j.test)) throw new Error('The job gives different observed test values in "test" and "forecast". Keep only one of them.');
+        j={...j,forecast:j.test};
+      }
+      if (j.dates?.test !== undefined) {
+        if (j.dates.forecast !== undefined && JSON.stringify(j.dates.forecast)!==JSON.stringify(j.dates.test)) throw new Error('The job gives different test dates in "dates.test" and "dates.forecast". Keep only one of them.');
+        j={...j,dates:{...j.dates,forecast:j.dates.test}};
+      }
+      if ((j.learn == null) !== (j.forecast == null)) throw new Error('give both "learn" and "test" (or the older name "forecast"), or neither (settings only)');
       if (j.learn != null) { // settings files may hold no data: the series on the page are then kept
         maxLearn = 50000;
         const withDates = (values, dates, label) => {
@@ -1278,10 +1837,10 @@
         const cleanIndices=(a,n)=>Array.isArray(a)?[...new Set(a.filter(i=>Number.isInteger(i)&&i>=0&&i<n))]:[];
         const fL=cleanIndices(j.filledLearn ?? savedImport?.filledLearn,j.learn.length),fT=cleanIndices(j.filledTest ?? savedImport?.filledTest,j.forecast.length);
         window.FC_IMPORT = savedImport || fL.length || fT.length ? {...(savedImport || {}),rule:String(j.fillRule || savedImport?.rule || 'from a settings file'),filledLearn:fL,filledTest:fT,source:savedImport?.source || {name:'settings file'}} : null;
-        if(window.FC_IMPORT)Object.defineProperty(window.FC_IMPORT,'isCurrent',{value:()=>$('learn').value===learningText&&$('fore').value===testText});
+        filledNote = ''; rememberImport(); // no note left from an earlier Fill or import
         showVariableInfo(j.variableInfo || window.FC_IMPORT?.sourceDetails || window.FC_IMPORT?.source || null);
       }
-      if (j.period !== undefined) $('T').value = j.period === null || j.period === 0 ? 'none' : String(j.period);
+      if (j.period !== undefined) { $('T').value = j.period === null || j.period === 0 ? 'none' : String(j.period); choosePeriod(); }
       syncPeriod();
       $('gap').checked = !!j.gap; $('sameHour').checked = j.gapSameHour !== false && !!j.gap; $('sameDay').checked = !!j.gapSameDay; syncSolar(); syncGap();
       if (j.weekly !== undefined) $('weekly').checked = !!j.weekly;
@@ -1322,14 +1881,26 @@
       $('asymBox').classList.toggle('hidden', !$('asym').checked);
       syncLevels();
       if (iv.perPhase !== undefined) $('bandPhase').checked = !!iv.perPhase;
-      if (j.prep) setRadio('prep', j.prep);
+      setRadio('prep', j.prep || 'none'); // a job without "prep" means the series as it is (API.md), even though the page starts on standard (1.9.0, Codex V-FINALE C2)
       if (j.prep === 'profile' && !(readT().T >= 2)) { setRadio('prep', 'none'); throw new Error('"prep": "profile" (remove the mean profile) needs a period of 2 steps or more'); }
       if (j.norm) setRadio('norm', j.norm);
       if (j.solar !== undefined) setSolar(j.solar || null);
       if (j.clip !== undefined) $('clip').checked = !!j.clip; // after Solar: a saved choice wins over the Solar default
       savedBoxcoxLambda=Number.isFinite(j.boxcoxLambda)?j.boxcoxLambda:null;$('boxcox').checked=!!j.boxcox;const bcOK=syncBoxcox();if(j.boxcox&&!bcOK)throw new Error('Box-Cox needs every value > 0. No shift is added');drawDataViz();
     }
-    function current() {
+    function current(withData = true) {
+      flushChecks(); // 1.9.0 (U7)
+      const editError = provenanceError(); if (withData && editError) throw new Error(editError);
+      if (withData) for (const [id, label] of [['learn', 'Learning series'], ['fore', 'Test (observed)']]) {
+        if (!seriesText(id).trim()) throw new Error(`${label}: nothing to save. Paste or load both series first, or untick "Include my series" to save the settings only.`);
+        const L = seriesText(id).replace(/\r\n?/g, '\n').split('\n'); let a = 0, z = L.length; while (z > a && blankLine(L[z - 1])) z--; while (a < z && blankLine(L[a])) a++; // the ends as in the data check
+        if (L.slice(a, z).some(l => !l.trim()))
+          throw new Error(`${label}: empty or unmatched cells remain. Correct or fill them before exporting the data and their filled-value positions.`);
+        const parsed = E.parse(seriesText(id), label, maxLearn); if (parsed.error) throw new Error(parsed.error);
+        const cells = cellsOf($(id).value);
+        if (!cells || cells.length !== parsed.values.length) // a date without its value, a line of separators only: the file could not be read again
+          throw new Error(`${label}: empty or unmatched cells remain (a date without its value, a line without a number). Correct or fill them before saving the data.`);
+      }
       const r = readT(), lb = r.error ? null : E.inputOptions(r.T);
       const j = { format: 'frugalcast-job/1', label: $('exlabel').textContent || undefined,
         learn: E.parse(seriesText('learn'), 'x').values || [], forecast: E.parse(seriesText('fore'), 'x').values || [],
@@ -1437,20 +2008,29 @@
     document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
     document.addEventListener('drop', e => {
       document.body.classList.remove('dropping');
-      const f = [...e.dataTransfer.files].find(x => /\.json$/i.test(x.name)); if (!f) return; e.preventDefault(); readFile(f);
+      const files = [...(e.dataTransfer?.files || [])]; if (!files.length) return; // a text or link drag stays normal
+      e.preventDefault(); // 1.9.0 (Codex V-FINALE C5): any dropped file is caught, so the browser never leaves the page
+      if ($('impDlg')?.open && document.querySelector('input[name=importFilesMode]:checked')?.value === 'two') { const r = $('pair-result'); if (r) r.textContent = 'Drop the file onto Learning or Test, or use its Choose file button.'; return; }
+      const f = files.find(x => /\.json$/i.test(x.name)); if (f) readFile(f); else fail('For a CSV or NetCDF file, use Import a file, then choose or drop the file there.', 'File not loaded');
     });
 
     // routes out
     // settings only by default; the series only when "Include my series" is ticked
-    const outJob = () => { const j = current(); if (!$('jobData').checked) { delete j.learn; delete j.forecast; delete j.label; delete j.variableInfo; delete j.dates; delete j.importProvenance; delete j.filledLearn; delete j.filledTest; delete j.fillRule; return j; } return j.learn.length ? j : null; };
+    const outJob = () => {
+      try {
+        const j = current($('jobData').checked);
+        if (!$('jobData').checked) { delete j.learn; delete j.forecast; delete j.label; delete j.variableInfo; delete j.dates; delete j.importProvenance; delete j.filledLearn; delete j.filledTest; delete j.fillRule; }
+        return j;
+      } catch (e) { fail(e && e.message ? e.message : 'The edited data could not be saved.'); return null; }
+    };
     $('jobShare').addEventListener('click', async () => {
-      const j = outJob(); if (!j) return fail('Paste or load the series first, or untick "Include my series".');
+      const j = outJob(); if (!j) return;
       const link = location.origin + location.pathname + '#job=' + await pack(j);
       try { await navigator.clipboard.writeText(link); $('status').textContent = `✓ Link copied (${link.length < 2000 ? link.length + ' characters' : (link.length / 1000).toFixed(0) + ' k characters'}). It holds the settings${j.learn ? ' and the series' : ' only (no data)'}; opening it fills the page, and the bench runs in the reader's browser when they click Run.`; }
       catch { $('status').textContent = 'The browser refused the copy.'; }
     });
     $('jobSave').addEventListener('click', () => {
-      const j = outJob(); if (!j) return fail('Paste or load the series first, or untick "Include my series".');
+      const j = outJob(); if (!j) return;
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j, null, 1)], { type: 'application/json' })); a.download = j.learn ? 'frugalcast-settings-and-data.json' : 'frugalcast-settings.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     $('resJson').addEventListener('click', async () => {
@@ -1462,9 +2042,69 @@
       error() { via = null; },
       snapshot() { const { learn, forecast, ...settings } = current(); return settings; },
       pack, unpack,
+      async reportData(){const out=results();out.provenance=await provenance(H());return out;},
     };
   })();
   self.FrugalCast = { pack: API.pack, unpack: API.unpack };
+  const inputInspector=FrugalCastInspector.mount($('inspectInputs'),E,()=>!worker&&result?{job,result,h:H()}:null);
+
+  // Contact address given by Cyril in chat, 2026-12-09 (work address only).
+  const contact=$('contactAuthor'),contactEmail=String(contact?.dataset.email||'').trim();
+  if(contact&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)){contact.hidden=false;contact.disabled=false;contact.addEventListener('click',()=>{location.href='mailto:'+contactEmail+'?subject='+encodeURIComponent('FrugalCast question');});}
+
+
+  // Capture the existing renderer at the current view, never rerun a forecasting model.
+  function capturePlot(key, vector=true, forcedIds=null, compact=false){
+    if(!result&&key!=='data')throw new Error('Run the models before exporting a figure.');
+    const source=key==='series'?$('series'):key==='data'?$('dv-data'):$('dx-'+key),cv=document.createElement('canvas');
+    cv.fcWidth=Math.max(600,source?.clientWidth||800);cv.fcRatio=2;cv.fcExport=true;cv.fcRecord=vector;
+    if(['rel','pit','qq','sc','hist'].includes(key))cv.fcLegend=(forcedIds||shown(H())).map(id=>({label:PDIAG.shortName(id),color:col(id),marker:MARK[job.models.indexOf(id)]}));
+    if(compact&&key==='series'){cv.fcWidth=900;cv.fcHeight=230;}
+    if(key==='series')drawSeries(cv,forcedIds);
+    else if(key==='data'){
+      // 1.9.0 (final review M4): the export shows what the Data card shows: the current boxes and the current preparation
+      const L=analyse('learn'),F=analyse('fore');if(!L||!F||!L.v.length||!F.v.length)throw new Error('paste both series first');
+      const P=readT();if(P.error)throw new Error(P.error);
+      const V=E.preparedView(Array.from(L.v),Array.from(F.v),{prep:radio('prep'),T:P.T,gap:$('gap').checked,boxcox:$('boxcox').checked}),solar=$('solar').checked,day=(p,r)=>solar?p.filter((_,i)=>r[i]>0):p;
+      PLOT.data(cv,day(V.train,V.rawTrain),day(V.test,V.rawTest),false,solar,radio('prep'));
+    }else if(PLOT[key])PLOT[key](cv,H(),forcedIds||shown(H()));else throw new Error('Unknown figure.');
+    return cv;
+  }
+  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-plot-export]');if(!b)return;
+    b.closest?.('details.figure-export')?.removeAttribute('open');
+    const key=b.dataset.plotExport,say=t=>{(key==='data'?$('dv-boxcox'):$('plotStatus')).textContent=t;};
+    try{const vector=b.dataset.format==='svg',cv=capturePlot(key,vector),name='frugalcast-'+key+(key==='data'?'':'-h'+H().h)+'-'+new Date().toISOString().replace(/[:.]/g,'-');
+      if(vector)FrugalCastPlots.download(new Blob([cv.fcScene.toSVG(key,key==='data'?'Current learning and test series':'Completed run; visible target range '+JSON.stringify(viewFor().toJSON()))],{type:'image/svg+xml'}),name+'.svg');
+      else cv.toBlob(blob=>{if(blob)FrugalCastPlots.download(blob,name+'.png');else say('The browser could not create the PNG.');},'image/png');
+      say(key==='data'?'Figure exported.':'Figure exported with the current time window.');
+    }catch(error){say('Figure not exported: '+error.message);}
+  });
+  async function report(mode){
+    if(!result||worker)return;
+    const reportJob=job,reportResult=result,reportRan=ran,includesData=!!$('jobData').checked,reportView=viewFor().toJSON();
+    const preview=$('reportPreview'),frame=$('reportFrame');frame.srcdoc='<p>Preparing the local report…</p>';if(!preview.open)preview.showModal();
+    try{
+      const pending=API.reportData(),ids=live(H());
+      const keys=mode==='full'?['series','fan','data','rel','pit','qq','sc','hist','violin']:['series'];
+      const figures=keys.map(key=>{const cv=capturePlot(key,true,ids,key==='series');return {key,title:key==='series'?'Forecasts against observations':key==='data'?'Data distribution':plotNames[key],caption:key==='series'?'Point forecasts and observations; target window '+(reportView.first+1)+'–'+reportView.last:CAP[key]||'',svg:cv.fcScene.toSVG(key,'Completed run, no model refit')};});
+      const testTables=mode==='full'?Object.fromEntries(['pit','qq','sc'].map(k=>[k,testTable(k,H(),ids)])):{};
+      const out=await pending;
+      if(job!==reportJob||result!==reportResult)throw new Error('The run changed while the report was prepared. Create the report again.');
+      for(const id of ids){out.models[id].parameterCount=reportResult.horizons[0].models[id].nparams;out.models[id].shortName=PDIAG.shortName(id);}
+      // 1.9.0 (final review M5): an offline copy (file://) cannot fetch the logo; the report is then made without it
+      const logoData=await (async()=>{try{const logo=await fetch(document.querySelector('.brandlogo').src);if(!logo.ok)return '';return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;logo.blob().then(b=>reader.readAsDataURL(b),reject);});}catch{return '';}})();
+      if(job!==reportJob||result!==reportResult)throw new Error('The run changed while the report was prepared. Create the report again.');
+      const filledPositions={learning:(reportRan.filledLearn||[]).slice(),test:(reportJob.cfg.filledTest||[]).slice()};
+      out.report={logoData,includesData,filledPositions,quality:{learning:FrugalCastReports.quality(reportJob.train,filledPositions.learning),test:FrugalCastReports.quality(reportJob.test,filledPositions.test)},figures,testTables};
+      FrugalCastReports.open(out,mode,frame);$('plotStatus').textContent=mode.toUpperCase()+' report opened locally.';
+    }catch(error){preview.close();$('plotStatus').textContent='Report not created: '+error.message;}
+  }
+  $('printLight').addEventListener('click',()=>report('light'));$('printFull').addEventListener('click',()=>report('full'));
+  $('reportClose').addEventListener('click',()=>$('reportPreview').close());
+  document.querySelectorAll('[data-figure-export]').forEach(host=>host.innerHTML=FrugalCastPlots.exportMenu(host.dataset.figureExport));
+  document.addEventListener('click',e=>{document.querySelectorAll('details.figure-export[open]').forEach(menu=>{if(!menu.contains(e.target))menu.removeAttribute('open');});});
+  document.addEventListener('keydown',e=>{const menu=e.target.closest?.('details.figure-export');if(!menu)return;const items=[...menu.querySelectorAll('[role=menuitem]')];if(e.key==='Escape'){e.preventDefault();menu.open=false;menu.querySelector('summary').focus();}else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();menu.open=true;const i=items.indexOf(e.target),next=e.key==='Home'?0:e.key==='End'?items.length-1:e.key==='ArrowDown'?(i+1)%items.length:(i<=0?items.length:i)-1;items[next].focus();}});
+
 
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => result && (drawSeries(), drawDx()), 150); });
   // video tour, hosted on YouTube: a local thumbnail (21 kB) stays hidden until an id is set; nothing is loaded from YouTube before the click
