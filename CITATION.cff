@@ -17,6 +17,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.24197718"
     description: "Version 1.0.0"
+  - type: doi
+    value: "10.5281/zenodo.25026488"
+    description: "Version 1.9.0"
 date-released: "2026-12-09"
 license: PolyForm-Noncommercial-1.0.0
 url: "https://frugalcast.cyrilvoyant.com/"
