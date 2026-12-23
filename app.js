@@ -2668,7 +2668,7 @@
   // Everything is computed here, in the visitor's browser. The #fragment of a URL is never sent to the server.
   const SITE = 'https://frugalcast.cyrilvoyant.com/';   // provisional address, until Cyril chooses the subdomain
   const CITE_DOI = 'https://doi.org/10.5281/zenodo.24197717';
-  const CITE_TEXT = 'Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 2.0.0) [Software]. Mines Paris – PSL.';
+  const CITE_TEXT = 'Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 2.0.1) [Software]. Mines Paris – PSL.';
   const CITE = CITE_TEXT + ' ' + CITE_DOI;
   const citeLink = document.createElement('a');
   citeLink.href = CITE_DOI; citeLink.textContent = CITE_DOI;

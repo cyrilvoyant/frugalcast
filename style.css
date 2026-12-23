@@ -599,3 +599,14 @@ details.adv>.prep{border-top:1px solid var(--line);padding-top:14px}
 .cycle-quick th{border:0;background:none}.cycle-quick td{border:0}
 .scheme+.hint{margin:0 0 10px}
 .prep h3.next{margin-top:20px}.prep .chk+.chk{margin-top:2px}
+
+/* Keep navigation inside the viewport above the tablet breakpoint. */
+@media (min-width:1001px) and (max-width:1210px){
+  .topbar .wrap{flex-wrap:wrap;row-gap:6px}
+  .topbar nav{flex-wrap:wrap;flex-shrink:1;column-gap:12px;row-gap:4px}
+}
+/* Small phones: a long inline formula scrolls inside the text instead of widening the page. */
+@media (max-width:480px){
+  .wide{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:bottom}
+  .refblock{min-width:0}
+}
