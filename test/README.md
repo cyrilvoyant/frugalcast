@@ -5,7 +5,7 @@ Run from the root of this repository (Node.js 22 or later; Python 3 with NumPy f
 ## Automated tests
 
 ```
-node --test test/causality.mjs test/least-squares.mjs test/night-gap-wilcoxon.mjs test/weighted-lags.mjs test/scores.mjs test/labels-annual.test.cjs test/plot-diagnostics.test.cjs test/plot-presentation.test.cjs test/boxcox-math.test.cjs test/boxcox-integration.test.cjs
+node --test test/causality.mjs test/least-squares.mjs test/night-gap-wilcoxon.mjs test/weighted-lags.mjs test/scores.mjs test/labels-annual.test.cjs test/plot-diagnostics.test.cjs test/plot-presentation.test.cjs test/boxcox-math.test.cjs test/boxcox-integration.test.cjs test/yours.test.cjs test/period.test.cjs
 ```
 
 Expected: 68 tests pass, 1 is skipped (it compares with engine 1.3.0, which is not in this repository), 0 fail.

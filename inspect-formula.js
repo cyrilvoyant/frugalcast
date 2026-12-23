@@ -53,7 +53,7 @@
    default:return null;
   }
   const output=linear?t=>{let v=constant?constant(t):0;for(const c of cols){const w=c.w(t),x=c.x(t);if(Number.isFinite(w))v+=w*x;}return v;}:null;
-  const smp=E.samples({Ntr,N,T,cfg},h);
+  const smp=E.samples({Ntr,N,T,cfg,fmH:job._fmH||null},h); // 2.0: same targets as the run when FrugalCast-FM took part
   return {cols,constant,constLabel,output,note,trainIssues:smp.tr,testIssues:smp.te,Ntr,kind:'formula'};
  }
  const api={make,cyc,gate};if(typeof module==='object'&&module.exports)module.exports=api;else root.FrugalCastFormulaInputs=api;

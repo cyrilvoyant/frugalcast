@@ -52,7 +52,7 @@ test('all interval modes keep point forecast as centile 50, contain it and stay 
 });
 test('every applicable model runs with Box-Cox and all four preparations',()=>{
  for(const prep of ['none','center','standard','profile']){
-  const out=run(Object.keys(E.MODELS),{prep}),h=out.horizons[0];assert.equal(Object.keys(h.models).length,prep==='none'?31:28);
+  const out=run(Object.keys(E.MODELS),{prep}),h=out.horizons[0];assert.equal(Object.keys(h.models).length,prep==='none'?33:30);
   for(const m of Object.values(h.models)){assert.ok(m.boxcox);assert.ok(m.pred.every(Number.isFinite));assert.ok(m.lo.every(v=>!Number.isNaN(v)));assert.ok(m.hi.every(v=>!Number.isNaN(v)));}
  }
 });
@@ -74,5 +74,5 @@ test('off and absent flags retain the engine output of 1.8.0, except the documen
  // 1.9.0: ARTU has no constant term (Cyril, 2026-12-09); ARMA nparams = LB + 1 without clock inputs (U4, display only).
  const old=require(String.raw`C:\Users\cvoyant\Documents\pred-lab\publish\upload-1.8.0\engine.js`);
  const strip=o=>{const c=structuredClone(o);for(const H of c.horizons){delete H.models.artu;if(H.models.arma)delete H.models.arma.nparams;}return c;};
- for(const prep of ['none','profile']){const job={train:values.slice(0,800),test:values.slice(800),models:Object.keys(E.MODELS),cfg:base({boxcox:false,prep})};const a=E.run(structuredClone(job));assert.deepEqual(strip(a),strip(old.run(structuredClone(job))));delete job.cfg.boxcox;assert.deepEqual(E.run(structuredClone(job)),a);}
+ for(const prep of ['none','profile']){const job={train:values.slice(0,800),test:values.slice(800),models:Object.keys(E.MODELS).filter(id=>old.MODELS[id]),cfg:base({boxcox:false,prep})};const a=E.run(structuredClone(job));assert.deepEqual(strip(a),strip(old.run(structuredClone(job))));/* 2.0: parity with the old engine on its 31 models (Codex D15) */delete job.cfg.boxcox;assert.deepEqual(E.run(structuredClone(job)),a);}
 });

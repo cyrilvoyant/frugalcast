@@ -1,4 +1,4 @@
-if(typeof self.FrugalCastVariables==='undefined')importScripts('../variables.js?v=1.9.0');
+if(typeof self.FrugalCastVariables==='undefined')importScripts('../variables.js?v=2.0.0');
 const VF=self.FrugalCastVariables;
 let state=null,core=null;
 const plain=v=>{

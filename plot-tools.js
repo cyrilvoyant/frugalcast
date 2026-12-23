@@ -15,7 +15,8 @@
  }
  function brush(canvas,getView,changed){
   if(!canvas||canvas.dataset.fcBrush)return;canvas.dataset.fcBrush='1';canvas.tabIndex=0;canvas.style.touchAction='pan-y';
-  canvas.setAttribute('aria-label','Time plot. Drag horizontally to zoom; plus/minus to zoom; arrows to move; Home or double-click to reset.');
+  if (!canvas.hasAttribute('aria-label')) canvas.setAttribute('aria-label', 'Time plot');
+  canvas.setAttribute('aria-description', 'Drag left or right to zoom. Use plus and minus to zoom, the arrow keys to move, or Home or double-click to reset.');
   let down=null,overlay=null;
   const clean=()=>{if(overlay)overlay.remove();overlay=null;down=null;};
   const frac=x=>{const r=canvas.getBoundingClientRect();return clamp((x-r.left-64)/Math.max(1,r.width-78),0,1);};

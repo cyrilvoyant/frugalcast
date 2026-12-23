@@ -59,7 +59,7 @@ test('no dates: persistence only, even for long blocks',()=>{
   assert.deepEqual(r.values,[1,2,2,2,2,2,7]);assert.equal(r.datesISO,null);assert.equal(r.method[3],'persistence');
 });
 test('page date forms are read: offsets without colon, space separator, months',()=>{
-  assert.equal(normaliseDate('2026-06-01 10:00+0200'),'2026-06-01 10:00+02:00');
+  assert.equal(normaliseDate('2026-06-01 10:00+0200'),'2026-06-01T10:00+02:00');
   const r=fillDated(['2026-06-01 10:00+02:00','2026-06-01 09:00Z','2026-06-01 10:00Z'],[1,NaN,3]);
   assert.deepEqual(r.datesISO,['2026-06-01T08:00:00Z','2026-06-01T09:00:00Z','2026-06-01T10:00:00Z']);assert.equal(r.values[1],1);
   const m=fillDated(['2024-01','2024-02','2024-04'],[1,2,4]);

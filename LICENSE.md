@@ -4,7 +4,7 @@ Copyright (c) 2026 Cyril Voyant, Mines Paris – PSL.
 
 FrugalCast is free for research, teaching and any other **non-commercial** use, provided you cite it:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.9.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions, always the latest)
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 2.0.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717 (all versions, always the latest)
 
 ## Code
 
@@ -117,6 +117,7 @@ The example series are third-party data. They are not under the FrugalCast licen
 - `example-gti.js`: global tilted irradiance, Ajaccio PV wall (France), 5-min steps, spring 2009. Published with the author's permission. Values unchanged.
 - `example-dkasc.js`: PV production, DKASC Alice Springs (Australia), array 29 (CSUN 6.0 kW), 5-min steps. Source: DimRed data set, Webservice-Energy STAC catalog, MINES Paris PSL, https://stac.webservice-energy.org/collections/dimred, quality-checked data from the Desert Knowledge Australia Solar Centre (https://dkasolarcentre.com.au). 4,896 values (the data owner asks for at most 5,000), none flagged or filled in this window; rounded to 0.1 W. Not to be reused outside FrugalCast without the data owners' terms.
 - `example.js`: hourly electricity production, Corsica, EDF SEI open data, Licence Ouverte / Open Licence Etalab (https://www.etalab.gouv.fr/licence-ouverte-open-licence/); source: EDF SEI. Transformation: regular UTC grid; 2 hours missing at clock changes filled with the previous value, 1 duplicated hour removed.
+- `example-homes-mean.js` and `example-home-one.js`: hourly electricity use of homes with rooftop PV, Sydney region (Australia), 2011-07-01 to 2013-06-30. Source: Ausgrid, Solar home electricity data, https://data.gov.au/data/en/dataset/nsw-solar-home-electricty-data, CC BY 3.0 Australia (https://creativecommons.org/licenses/by/3.0/au/). Transformation: general consumption and controlled load added, energy per half hour turned into power, hourly means, rounded to 0.0001 kW. The first file is the mean of the 276 homes, out of 300, whose PV measurements passed our quality checks, with 0.014 % of the half-hourly readings filled. The second is customer 235, nothing filled.
 - `example-sunspots.js`: monthly mean total sunspot number V2.0, WDC-SILSO, Royal Observatory of Belgium, Brussels, https://www.sidc.be/SILSO/ (doi:10.24414/qnza-ac80), CC BY-NC 4.0. Values unchanged.
 - `example-eurusd.js`: US dollar/euro ECB reference exchange rate, daily. Source: ECB statistics, https://data.ecb.europa.eu/ (EXR.D.USD.EUR.SP00.A). Values unchanged; days without a published rate have no line.
 - `example-us10y.js`: market yield on US Treasury securities at 10-year constant maturity, daily. Source: Board of Governors of the Federal Reserve System, H.15 Selected Interest Rates, https://www.federalreserve.gov/releases/h15/; U.S. Treasury. Values unchanged; days without a published value have no line.

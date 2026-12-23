@@ -122,7 +122,7 @@ function initDialog() {
     for (const p of pending.values()) p.reject(Error('Import cancelled.')); pending.clear();
   }
   function startWorker() {
-    stopWork(); const w = new Worker(new URL('./reader-worker.js?v=1.9.0', import.meta.url)); worker = w;
+    stopWork(); const w = new Worker(new URL('./reader-worker.js?v=2.0.0', import.meta.url)); worker = w;
     w.onmessage = e => {
       if (worker !== w) return; if (e.data.progress) { progress(e.data.progress); return; }
       const p = pending.get(e.data.id); if (!p) return; pending.delete(e.data.id);

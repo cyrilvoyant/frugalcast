@@ -36,6 +36,7 @@
     if (cfg.T >= 2 && cfg.hourly !== false) out.push('sin phase', 'cos phase');
     if (cfg.T >= 2 && cfg.weekly) out.push('sin day of week', 'cos day of week');
     if (cfg.T >= 2 && cfg.annual) out.push('sin day of year', 'cos day of year');
+    if (cfg.T >= 2) for (const n of cfg.cycles || []) out.push(`sin cycle of ${n} steps`, `cos cycle of ${n} steps`);
     return out;
   }
   function clocks(cfg) {
@@ -45,6 +46,7 @@
     if (cfg.T >= 2 && cfg.hourly !== false) c.push({ input: 'sin phase, cos phase', kind: 'phase', T: cfg.T, formula: `a = 2 pi (q mod ${cfg.T}) / ${cfg.T}; sin a, cos a` });
     if (cfg.T >= 2 && cfg.weekly) c.push({ input: 'sin day of week, cos day of week', kind: 'week', T: cfg.T, formula: `a = 2 pi (${day} mod 7) / 7` });
     if (cfg.T >= 2 && cfg.annual) c.push({ input: 'sin day of year, cos day of year', kind: 'year', T: cfg.T, formula: `d = ${day} mod 365; a = 2 pi d / 365` });
+    if (cfg.T >= 2) for (const n of cfg.cycles || []) c.push({ input: `sin cycle of ${n} steps, cos cycle of ${n} steps`, kind: 'cycle', T: n, formula: `a = 2 pi (q mod ${n}) / ${n}` });
     return c.length ? { at: 'the target index q = t + h' + (cfg.gap ? ', counted from the first test value when that series was taken later' : ''), resetAtForecastSeries: !!cfg.gap, ...(sh ? {dayShift:sh, dayShiftMeaning:'whole sampling steps before the first learning value in its written calendar day; the day changes at the first sample after midnight'} : {}), values: c, unit: 'none, between -1 and 1, used as they are' } : null;
   }
   const head = (id, name, h, data) => ({ model: id, name, protocol: `${PROTOCOL}#model-${id}`, horizon: h, data });
@@ -123,6 +125,15 @@
           bank: { first: s.firstIssue, last: s.lastIssue, windows: s.bankRows, issues: `every learning issue time t' from ${s.firstIssue} to ${s.lastIssue} (${s.bankRows} windows) whose target t' + h is in the learning series`, labels: 'y(t\' + h), prepared series' },
           parameters: { k: P(s.k, 'number of neighbours = Size before reduction', 'windows'), d: P(s.dimension, 'length of the input vector', 'none') } };
       }
+    }
+    if (id === 'cart' || id === 'gb') {
+      const lags = arr(s.lags); // oldest first; lag 1 = y(t)
+      const vector = lags.map(l => (l > 1 ? `y(t - ${l - 1}) - y(t)` : 'y(t)')).concat(clockLabels(cfg));
+      const rules = n => (n.yes ? { input: vector[n.input], below: n.below, yes: rules(n.yes), no: rules(n.no) } : { value: n.value });
+      return { ...head(id, name, h, prepared), forecast: 'y_hat(t + h) = y(t) + start + sum of the answers of the trees',
+        inputs: { vector, lags: { lag: lags, meaning: 'past values minus the last one, then the last value y(t)', order: 'oldest first, as in the vector' }, clocks: clocks(cfg) },
+        reading: 'in each tree, follow yes when the input is below the limit, no otherwise, until a value',
+        parameters: { start: P(s.start, 'mean change y(t + h) - y(t) over the fit rows', UNIT_PREP), trees: P(s.trees.map(rules), 'questions (input, below) and answers (value, already multiplied by the learning rate)', UNIT_PREP), rate: P(s.rate, 'learning rate', 'none') } };
     }
     if (id === 'ar') {
       const x = inputs(s.row, cfg);

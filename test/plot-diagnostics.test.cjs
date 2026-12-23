@@ -89,7 +89,9 @@ test('equal absolute errors are reported as no Wilcoxon evidence, with no fabric
 test('legacy export diagnostics remain available while all six new plot choices are present',()=>{
  const app=fs.readFileSync(path.join(SITE,'app.js'),'utf8'),html=fs.readFileSync(path.join(SITE,'index.html'),'utf8');
  assert.match(app,/function plotTests\(h\)/);assert.match(html,/src="diagnostic-tests\.js/);
- for(const kind of ['rel','pit','qq','sc','hist','violin'])assert.match(html,new RegExp('class="dx" value="'+kind+'" checked'));
+ // 2.0 (Cyril 2026-12-20): the fan chart on top, then a 2 x 2 grid: Coverage and width, reliability, forecast against observed, violin
+ for(const kind of ['fan','cov','rel','sc','violin'])assert.match(html,new RegExp('class="dx" value="'+kind+'" checked'));
+ for(const kind of ['pit','qq','hist'])assert.match(html,new RegExp('class="dx" value="'+kind+'">'));
  assert.ok(html.indexOf('plot-diagnostics.js')<html.indexOf('src="app.js'));
 });
 test('small KDE densities retain distinct readable axis labels',()=>{

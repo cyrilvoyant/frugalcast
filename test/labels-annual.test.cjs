@@ -35,18 +35,19 @@ test('legacy example-job file and all seven data files are byte-for-byte unchang
  assert.equal(job.annual,false);assert.equal(job.period,24);
  assert.equal(Object.hasOwn(job,'test'),false);assert.equal(Object.hasOwn(job,'training'),false);
 });
-test('example list: seventeen series grouped by type (1.8.0 adds ten: COVID admissions, Quetta GHI and T2, bikes, respiration, deaths, retail, CPI, industrial production, online sales)',()=>{
+test('example list: a supplied forecast and nineteen series grouped by type (2.0.0 adds the electricity use of homes; 1.8.0 adds ten: COVID admissions, Quetta GHI and T2, bikes, respiration, deaths, retail, CPI, industrial production, online sales)',()=>{
  const sel=html.match(/<select id="exsel"[\s\S]*?<\/select>/)[0];
  assert.deepEqual([...sel.matchAll(/<optgroup label="([^"]+)"/g)].map(m=>m[1]),['Energy','Weather','Mobility','Health','Economy','Commerce','Nature','Finance']);
  const values=[...sel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
- assert.deepEqual(values,['ghi','quetta-ghi','gti','dkasc','edf','quetta-t2','bike','covid-idf','deaths-ew','bidmc','retail-uk','cpi-us','ip-us','online-retail','sunspots','eurusd','us10y']);
+ assert.deepEqual(values,['load-audit','ghi','quetta-ghi','gti','dkasc','edf','homes-mean','home-one','quetta-t2','bike','covid-idf','deaths-ew','bidmc','retail-uk','cpi-us','ip-us','online-retail','sunspots','eurusd','us10y']);
  assert.match(sel,/<option value="ghi" selected>/);
 });
-test('annual checkbox has a visible active state and a live explanation',()=>{
- assert.match(html,/id="annualWhy" aria-live="polite"/);
- assert.ok(app.includes("classList.toggle('annual-active', active)"));
- assert.ok(app.includes('(on: day-of-year sine and cosine)'));
- assert.ok(fs.readFileSync(path.join(SITE,'style.css'),'utf8').includes('.chk.annual-active'));
+test('three cycle fields, each with a live explanation, and one drawing',()=>{
+ for(const id of ['T','T2','T3']){assert.match(html,new RegExp(`<input type="text" id="${id}" value=""[^>]*aria-describedby="${id}why"`));assert.ok(html.includes(`<small id="${id}why"></small>`));}
+ assert.ok(html.includes('id="scheme"')&&html.includes('id="cycleWarn" role="status"'));
+ assert.ok(!html.includes('id="weekly"')&&!html.includes('id="annual"'));
+ assert.equal(html.split('<b>Before modelling</b>').length,2);
+ assert.equal(html.split('<b>Data viz</b>').length,2);
 });
 test('interval explanations match 1.7.0 calibration centred on the point forecast',()=>{
  assert.ok(html.includes('Gaussian (forecast ± z·RMS)'));

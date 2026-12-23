@@ -93,7 +93,7 @@
     const a=Math.abs(v),x=+v.toPrecision(12);
     return a>=1e4&&a<1e9?x.toLocaleString('en',{maximumSignificantDigits:12}):String(x);
   }
-  const SHORT_NAMES={persistence:'Persist.',cyclic:'Cyclic pers.',climatology:'CLIM',cycleclim:'Cyclic CLIM',cliper:'CLIPER',blendcorr:'BLEND corr',blendls:'BLEND LS',gap:'Smart pers.',es:'ES',artu:'ARTU',ar:'AR',arma:'ARMA',par:'PAR-BIC',complexar:'Complex AR',knn:'kNN',holtwinters:'Holt-Winters',theta:'Theta',elm:'ELM ridge',elmols:'ELM LS',elmrr:'Robust ELM',elmtik:'Tikhonov ELM',elmen:'Elastic ELM',elmmae:'ELM MAE',elml3:'ELM L3',elmlp:'ELM Lp',elmhuber:'ELM Huber',elmm:'Welsch ELM',elmlogmse:'ELM log-MSE',elmboxcox:'ELM Box-Cox',elmglm:'ELM Gamma',elmcorr:'Corr ELM'};
+  const SHORT_NAMES={yours:'Yours',fm:'FC-FM',persistence:'Persist.',cyclic:'Cyclic pers.',climatology:'CLIM',cycleclim:'Cyclic CLIM',cliper:'CLIPER',blendcorr:'BLEND corr',blendls:'BLEND LS',gap:'Smart pers.',es:'ES',artu:'ARTU',ar:'AR',arma:'ARMA',par:'PAR-BIC',complexar:'Complex AR',knn:'kNN',cart:'CART',gb:'GB',holtwinters:'Holt-Winters',theta:'Theta',elm:'ELM ridge',elmols:'ELM LS',elmrr:'Robust ELM',elmtik:'Tikhonov ELM',elmen:'Elastic ELM',elmmae:'ELM MAE',elml3:'ELM L3',elmlp:'ELM Lp',elmhuber:'ELM Huber',elmm:'Welsch ELM',elmlogmse:'ELM log-MSE',elmboxcox:'ELM Box-Cox',elmglm:'ELM Gamma',elmcorr:'Corr ELM'};
   const shortName=id=>SHORT_NAMES[id]||id;
 
   const api={testQQ,metric,ranking,bias,errorDistributions,paired,niceTicks,tickLabel,shortName};

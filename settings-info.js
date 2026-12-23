@@ -8,6 +8,8 @@
  neighboursEqual:['neighbour rule','The neighbour count equals the Size window length before reduction.'],
  metric:['distance','Squared Euclidean distance. It ranks neighbours in the same order as Euclidean distance.'],
  weights:['neighbour weights','Each selected neighbour has the same weight, 1/k.'],
+ trees:['trees','Number of trees added together. Chosen by you.'],
+ nodes:['nodes','Questions and answers, all trees together. A question must leave at least 20 learning rows on each side.'],
  inputs:['Input lags','Number of past observations supplied to the model, before any PCA projection. Cycle inputs are counted separately below; attention adds none.'],
  neurons:['hidden neurons','Number of units in the ELM random hidden layer.'],
  candidate:['candidate','Number of the random hidden layer (1 to 5): input weights and biases drawn at random, then frozen. The first row, in bold, is the candidate kept by temporal validation.'],
@@ -64,7 +66,7 @@
  }
 
  function inputComposition(id,m,cfg,models){
-  const c=m.chosen||{},info=m.finalInputs||{},isRow=id==='knn'||id==='ar'||models[id]?.isELM||models[id]?.isELMv;
+  const c=m.chosen||{},info=m.finalInputs||{},isRow=id==='knn'||id==='ar'||models[id]?.isTree||models[id]?.isELM||models[id]?.isELMv;
   if(!isRow)return null;
   const lagCount=info.lags?.length??c.retainedLagCoordinates??c.inputs;
   const components=c.pcaComponents??c['PCA components']??info.pcaComponents;
@@ -76,6 +78,7 @@
    if(cfg.hourly!==false)clocks.push('2 cycle inputs (sine/cosine)');
    if(cfg.weekly)clocks.push('2 weekly inputs (sine/cosine)');
    if(cfg.annual)clocks.push('2 annual inputs (sine/cosine)');
+   for(const n of cfg.cycles||[])clocks.push('2 inputs for the '+n+'-step cycle (sine/cosine)');
   }
   const terms=[`${base} ${Number.isInteger(components)?'PCA components':base===1?'lag':'lags'}`,
    ...clocks];

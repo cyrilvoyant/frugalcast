@@ -2,21 +2,25 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24197717.svg)](https://doi.org/10.5281/zenodo.24197717)
 
-**Does your model beat a simple one?** Paste any time series and compare 31 frugal forecasting models with prediction intervals and 20 deterministic and probabilistic metrics. The computation runs in your browser, so your data are never uploaded.
+**Does your model beat a simple one?** Paste a regularly sampled time series and choose four of 34 frugal forecasting models. Compare their forecasts and prediction intervals with 20 point and probabilistic metrics. The calculations run in your browser.
 
 **Live tool: https://frugalcast.cyrilvoyant.com/**
 
-- **31 models:**
+- **34 models:**
   - persistences, climatology, CLIPER, BLEND, smart persistence, exponential smoothing, ARTU;
   - Holt-Winters, Theta, AR, ARMA (Hannan-Rissanen), periodic AR (PAR-BIC), complex-valued AR, kNN analogues;
-  - 14 extreme learning machines.
+  - two tree models, small by default: CART (one regression tree) and GB (gradient boosting, 50 very small trees);
+  - 14 extreme learning machines;
+  - FrugalCast-FM, a frugal foundation model (fixed weights, nothing fitted on your series).
 
   Each model follows its paper or reference code; every change is stated in the protocol.
-- **Intervals:**
-  - empirical quantiles of out-of-fold residuals, global or per phase of the period;
-  - or Gaussian intervals.
+- **Intervals:** conformal-style or Gaussian for models calibrated on the learning series. FrugalCast-FM provides intervals from its own distribution.
 - **20 metrics:** RMSE, nRMSE, MAE, MBE, R², NICE¹ to NICE³ (skill against persistence), PICP, ACE, MIL, interval score, CRPS, and more.
 - **Validation:** purged, expanding-window, time-ordered.
+
+## Try a forecast audit
+
+Choose **Compare a supplied forecast** in Data, click **Load the example**, then **Run**. Select **MAE** in Forecast comparison. Can a simple model beat the supplied six-hour electricity forecast? Check the interval coverage as well. The [synthetic example](example-load-audit.json) includes observations and dated forecasts, including deliberate omissions. [How to reproduce the comparison](API.md#check-a-six-hour-electricity-forecast).
 
 ## Data rules
 
@@ -26,7 +30,23 @@
 
 A data check appears under each box as soon as data are pasted. Each line may start with its date (`2026-06-01T10:00;412.5`): only the values go to the models, and the dates let the page also check rules 1 and 3.
 
-## What is new in 1.9.0
+## What is new in 2.0
+
+- **Guided and Expert.** Guided explains the four steps. Expert opens settings and diagnostics. Both run the same calculations for the same inputs.
+- **34 models.** CART (one small tree), GB (50 very small trees) and FrugalCast-FM (a small foundation model) join the 31 models of 1.9.0, which keep the same numbers with the same settings. Tree sizes can be changed. Each model has a small drawing and five complexity bars.
+- **Three cycles, found automatically.** An FFT search in the learning series fills cycles 1, 2 and 3 in time steps, or leaves them empty. Change them as you like; any length works. Try with and without: cycles do not always help.
+- **See your data first.** The page draws the pasted series, its distributions, and what the models receive after the preparation you choose.
+- **Forecastability.** This index measures dependence at the chosen horizon in learning data, after differencing one cycle apart when a period is set. Its labels describe one lag only. Judge the models on test observations. [Method and limits](https://frugalcast.cyrilvoyant.com/protocol#forecastability).
+
+- **Report Light and Full.** Choose NICEΣ, MAE or RMSE in Forecast comparison. Both reports give the cycles in steps and the forecastability diagnostic. Light summarises the completed run on one A4 page. Full adds the target counts after each exclusion, largest errors, interval diagnostics, fitted parameters and references. Download the companion JSON to replay with the same comparison metric.
+
+- **Your forecasts.** Paste or import dated forecasts from another model. FrugalCast scores them alongside four built-in models on the same eligible test targets, and builds their prediction intervals. The results table, charts, JSON, CSV and printable reports include the supplied forecasts.
+- **Electricity use of homes.** Two new hourly examples from the Sydney region: the mean of 276 homes, and one home, much harder to forecast.
+- **FrugalCast-FM.** The Foundation model group contains a fixed-weight model that uses the last 96 values and returns a forecast distribution for up to 24 future steps.
+- **A clearer workflow.** Choose an example in the list and it loads. Start with a model preset or choose four individually. Advanced settings can stay folded. The information icons work with keyboard, mouse and touch.
+- **Results and citations.** The comparison uses the selected metric and reports coverage against the requested level. Cards and tables use NICE<sup>Σ</sup> as their main skill score. Charts have text descriptions, and the coverage plot marks the chosen tolerance. Copy the citation or download relevant BibTeX entries below the results. The full bibliography is organised by topic.
+
+## Changes in 1.9.0
 
 - Inspect model inputs, for all 31 models: at a chosen time t and the 5 previous times, the inputs the model really receives (after preparation, scaling, PCA or attention), their weights, the model, its forecast and the observed value. Linear models rebuild their forecast exactly; ELMs show the mean path weight of each input; ELM and kNN show an R² of how linear they act. Explained in the protocol.
 - ARTU has no constant term any more: y = (α+K) y(t) − αK y(t−h). Before modelling now starts on Centre and scale it for all models; choose Use the series as it is to see what it brings (centred, ARTU forecasts are the same as 1.8.0). A job file without "prep" still means the series as it is.
@@ -138,8 +158,8 @@ A data check appears under each box as soon as data are pasted. Each line may st
 ## FrugalCast Local (in preparation, not available yet)
 
 FrugalCast Local is an offline Windows kit for data sovereignty and edge computing:
-- every model and every horizon in a single run;
-- saved models, reloaded with bit-identical forecasts;
+- several supported models and horizons in one run,
+- saved models that can be reloaded for prediction,
 - scheduled forecasting from your latest data.
 
 The kit and programmatic access (API) are not available for now. To be told when they are, use the [Collaborate](https://www.cyrilvoyant.com/collaborate/) page.
@@ -148,6 +168,6 @@ The kit and programmatic access (API) are not available for now. To be told when
 
 Free for research, teaching and any other non-commercial use: code under [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), texts under CC BY-NC 4.0 (see `LICENSE.md`). Please cite:
 
-> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 1.9.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
+> Voyant, C. (2026). FrugalCast: a browser benchmark of frugal forecasting models with prediction intervals (Version 2.0.0) [Software]. Mines Paris – PSL. https://doi.org/10.5281/zenodo.24197717
 
 Example data: hourly GHI in Kragujevac (Serbia), which contains modified Copernicus Atmosphere Monitoring Service information, 2026; EDF SEI open data, Corsica; GTI, Ajaccio; PV production, Alice Springs, from the [DimRed data set](https://stac.webservice-energy.org/collections/dimred) (Webservice-Energy STAC catalog, MINES Paris PSL), quality-checked data from the Desert Knowledge Australia Solar Centre; monthly sunspot number, WDC-SILSO, Royal Observatory of Belgium, Brussels (CC BY-NC 4.0); daily euro exchange rate, source: ECB statistics; daily US 10-year Treasury yield, source: Board of Governors of the Federal Reserve System (H.15) and U.S. Treasury.

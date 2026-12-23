@@ -68,6 +68,8 @@
     'cpi-us':['Consumer price index','index points (1982–84 = 100)','Price index supplied by the U.S. Bureau of Labor Statistics.'],
     'ip-us':['Industrial production index','index points (2022 = 100)','Production index supplied by the Federal Reserve.'],
     'online-retail':['Net sales','GBP per recorded trading day','Sales less cancellations, in pounds sterling; horizons count recorded trading days.'],
+    'homes-mean':['Household electricity use','kW per home','Average power used by 276 homes, their hot water included. Rooftop PV production is not subtracted.'],
+    'home-one':['Household electricity use','kW','Average power used by one home, its hot water included. Rooftop PV production is not subtracted.'],
     edf:['Electricity generation','MW (megawatts)','Power produced in Corsica. One megawatt equals one million watts; this is not an energy total in MWh.'],
     sunspots:['Sunspot number','dimensionless index','Monthly mean of the international sunspot number supplied by WDC-SILSO.'],
     eurusd:['Euro exchange rate','USD per EUR','U.S. dollars for one euro; one value per publication day.'],

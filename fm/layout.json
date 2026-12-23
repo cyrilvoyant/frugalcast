@@ -1,0 +1,72 @@
+{
+  "model": "FrugalCast-FM",
+  "attributes": {
+    "model": "FrugalCast-FM",
+    "name": "BALL_N3p_Nh2000",
+    "family": "complet",
+    "tokenizer": "SUM4",
+    "n_last_values": 12,
+    "descriptors": "FVSRCQTU",
+    "context": "none",
+    "normalisation": "N3p",
+    "floor": 0.05,
+    "target": "D0",
+    "output": "cumul",
+    "n_past": 96,
+    "n_hidden": 2000,
+    "n_classes": 101,
+    "n_horizons": 24,
+    "activation": "tanh",
+    "seed": 1,
+    "zmax": 5.980718507797415,
+    "dtype": "float64",
+    "source_matlab": "results/fm/poids_finale/BALL_N3p_Nh2000.mat"
+  },
+  "dtype": "float64 little-endian, row-major",
+  "core": {
+    "W": [
+      2000,
+      160
+    ],
+    "b": [
+      2000
+    ],
+    "mu": [
+      160
+    ],
+    "sd": [
+      160
+    ],
+    "support": [
+      101
+    ],
+    "order_1based": [
+      101
+    ]
+  },
+  "B": {
+    "shape": [
+      2000,
+      2424
+    ],
+    "column": "(h-1)*101 + k",
+    "files": [
+      "fm-B1.bin (rows 1-1000)",
+      "fm-B2.bin (rows 1001-2000)"
+    ]
+  },
+  "files": {
+    "fm-core.bin": {
+      "bytes": 2580176,
+      "sha256": "1b5eaaaded267e7ed85e6a6ff09c7b6f4ac99e5484963d6d55726336bc7dc08a"
+    },
+    "fm-B1.bin": {
+      "bytes": 19392000,
+      "sha256": "615e513d98f821f1be60d754428548e6b2398f07a610dd87edf5efd8d6978772"
+    },
+    "fm-B2.bin": {
+      "bytes": 19392000,
+      "sha256": "5d1b38b7fad05a3a3cb3d3157f916ad83afb3e7819f88c21e484d5c8c1fa0202"
+    }
+  }
+}

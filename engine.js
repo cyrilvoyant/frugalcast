@@ -24,7 +24,7 @@
     if (option.method === 'attention') return; // analog attention: all lags of Size kept, no ranking
     if (!['mi', 'pacf', 'pca'].includes(option.method)) throw new Error('Input selection: choose none, mi, pacf or pca.');
     if (!Number.isFinite(option.keep) || option.keep < 1 || option.keep > 100) throw new Error('Input selection: keep must be a percentage from 1 to 100.');
-    if (!job.models.some(id => id === 'knn' || id === 'ar' || id === 'arma' || id === 'complexar' || M[id]?.isELM || M[id]?.isELMv)) return;
+    if (!job.models.some(id => id === 'knn' || id === 'ar' || id === 'arma' || id === 'complexar' || M[id]?.isTree || M[id]?.isELM || M[id]?.isELMv)) return;
     const learning = Array.from(prepared.S.subarray(0, prepared.Ntr));
     const filters = root.FrugalCastFilters || (typeof require === 'function' ? require('./filters.js') : null);
     if (!filters) throw new Error('Input selection preview: filters.js was not loaded.');
@@ -61,6 +61,7 @@
     const row=state.row||state.complexRow;
     if(row){const lags=row.lags?Array.from(row.lags).sort((a,b)=>a-b):Array.from({length:row.mu.length},(_,i)=>i+1);
       return {kind:chosen.inputSelection||'none',criterion:chosen.inputSelection?'reduction':cfg.opt.inputs?'CV':'fixed',lags,keep:chosen.inputKeep,pcaComponents:row.P?row.k:undefined,explainedVariance:row.explainedVariance,pcaDefinition:row.pcaDefinition,attention:row.attention};}
+    if(M[id]?.isTree)return {kind:chosen.inputSelection||'none',criterion:chosen.inputSelection?'reduction':cfg.opt.inputs?'CV':'fixed',lags:state.lags.slice().reverse(),keep:chosen.inputKeep};
     if(id==='complexar')return {kind:'none',criterion:'article',lags:[1,2,3,4,5,6],attention:state.attention};
     if(id==='artu')return {kind:'none',criterion:'article',lags:[1,h+1]};
     if(['persistence','cliper'].includes(id))return {kind:'none',criterion:'fixed',lags:[1]};
@@ -299,7 +300,7 @@
   E.ACTIVATIONS = Object.keys(ACT);
 
   // ---------- context: joined series, samples, features ----------
-  /* cfg: {T, weekly, annual, dayShift (1.9.0: first value's place in its day, in steps), horizons:[...], lbOpts:[...], nhOpts:[...], lamOpts:[...], ncand, act, qlo, qhi, norm, seed, folds} */
+  /* cfg: {T, weekly, annual, cycles (2.0.0: other cycles, in steps, at most two extra cycles in all), dayShift (1.9.0: first value's place in its day, in steps), horizons:[...], lbOpts:[...], nhOpts:[...], lamOpts:[...], ncand, act, qlo, qhi, norm, seed, folds} */
   E.context = function (train, test, cfg) {
     const S = Float64Array.from(train.concat(test)), Ntr = train.length, N = S.length;
     const nonneg = train.every(v => v >= 0);
@@ -324,7 +325,9 @@
     // The last learning observation is available at the first scored issue time. With cfg.gap (the test series
     // was taken later, for instance one year after: Cyril, 2026-11-25), the first issue time leaves a whole input window
     // inside the test series, so that no input comes from the learning series.
-    for (let t = ctx.cfg && ctx.cfg.gap ? ctx.Ntr + t0 : Math.max(ctx.Ntr - 1, t0); t + h < ctx.N; t++) te.push(t);
+    // 2.0: with FrugalCast-FM in the run, an origin needs its 96-value window in a contiguous part (Cyril 2026-12-18)
+    const fm0 = ctx.fmH && ctx.fmH.has(h) ? FM_PAST - 1 : 0; // only at the horizons where FrugalCast-FM takes part (Codex D2)
+    for (let t = ctx.cfg && ctx.cfg.gap ? ctx.Ntr + Math.max(t0, fm0) : Math.max(ctx.Ntr - 1, t0, fm0); t + h < ctx.N; t++) te.push(t);
     return { tr, te };
   };
   E.folds = function (n, k) { // expanding window, as temporal_cv_splits of elm_common.py
@@ -425,6 +428,7 @@
     const sh = Number.isInteger(c.dayShift) && c.dayShift > 0 && c.dayShift < T ? c.dayShift : 0;
     if (c.weekly) { const a = 2 * Math.PI * (Math.floor((j + sh) / T) % 7) / 7; f.push(Math.sin(a), Math.cos(a)); } // day of the week, 0 to 6 from the first day (Cyril, 2026-11-25: one value per day, not the hour in the week)
     if (c.annual) { const d = Math.floor((j + sh) / T) % 365, a = 2 * Math.PI * d / 365; /* 365 days, as the average year of PAR (Cyril, 2026-12-09) */ f.push(Math.sin(a), Math.cos(a)); }
+    for (const n of c.cycles || []) { const a = 2 * Math.PI * (j % n) / n; f.push(Math.sin(a), Math.cos(a)); } // 2.0: any other cycle, in steps
     return f;
   }
   /* design rows for issue times `ts`: standardized lags (stats of the learning rows `trTs`) + time features of the target */
@@ -745,6 +749,31 @@
       f.theta = th; return f;
     },
   };
+  // One direct predictor for the fitted Web model and the Local JSON replay.
+  // w(j) is the prepared observation minus its seasonal component at j.
+  // Web validation can reuse the long-AR residual already calculated in this fit.
+  E.directPoint = function (state, t, w, baseline, innovation) {
+    const target = t + state.horizon;
+    const par = state.strategy === 'direct-par';
+    if (!par && state.strategy !== 'direct-hr') throw new Error('Unsupported direct forecast strategy');
+    const phase = par ? target % state.W.length : 0;
+    const coefficients = par ? state.W[phase] : state.phi;
+    const kept = state.selectedLags;
+    const count = par ? state.orders[phase] : kept ? kept.length : coefficients.length;
+    const row = Array.from({length: count}, (_, i) => w(t - (kept ? kept[i] - 1 : i)));
+    const inputs = state.attention && count ? nwGateUnits(row, state.attentionScale) : row;
+    let y = 0;
+    if (!par) {
+      if (innovation === undefined) {
+        innovation = w(t);
+        for (let i=0; i<state.longAR.length; i++) innovation -= state.longAR[i] * w(t-1-i);
+      }
+      y = state.signTheta * innovation;
+    }
+    for (let i=0; i<count; i++) y += coefficients[kept ? kept[i]-1 : i] * inputs[i];
+    return y + baseline(target);
+  };
+
   M.par = {
     name: 'Periodic AR, direct, order by BIC (PAR-BIC)', family: 'Classical', needsCycle: true,
     ref: ['https://doi.org/10.1016/j.solener.2018.08.076', 'Voyant, De Gooijer and Notton (2018), Solar Energy 174'],
@@ -778,11 +807,11 @@
         W.push(best?best.phi:new Float64Array(1));order.push(best?best.q:0);
         if(weighted&&best)for(const row of X){const weights=nwWeights(row.slice(0,best.q).map(v=>v/sw),1);for(let j=0;j<best.q;j++)meanWeights[j]+=weights[j];weightRows++;}
       }
-      const f=t=>{const ph=(t+h)%T,c=W[ph],q=order[ph];let value=0;
-        const row=feature(Array.from({length:q},(_,i)=>w[t-i]));for(let j=0;j<q;j++)value+=c[j]*row[j];return value+tmy(t+h);};
-      f.orders=order;
       const att=weighted?{method:'NW-inspired lag weighting',transform:'weighted-lags',extraInputs:0,rule:'sqrt(L * alpha)',b:1,bLabel:'1',selection:'fixed',windowByPhase:order.slice(),meanWeights:Array.from(meanWeights,v=>weightRows?v/weightRows:0),rows:weightRows}:null;
-      return fitted(f,{W,annualProfile,orders:order,strategy:'direct-par',horizon:h,lagPool:pmax,...(att?{attention:att,attentionScale:sw}:{})});
+      const state={W,annualProfile,orders:order,strategy:'direct-par',horizon:h,lagPool:pmax,...(att?{attention:att,attentionScale:sw}:{})};
+      const at = j => w[j], f = t => E.directPoint(state,t,at,tmy);
+      f.orders = order;
+      return fitted(f,state);
     },
   };
 
@@ -836,11 +865,14 @@
         for(let t=m;t+h<=end;t++){const row=feature(t);row.push(z[t]);rows.push(row);ys.push(w[t+h]);}
         const count=kept?kept.length:P,c=lstsq(rows,ys,count+1),phi=new Float64Array(P);
         if(kept)kept.forEach((lag,i)=>{phi[lag-1]=c[i];});else for(let i=0;i<P;i++)phi[i]=c[i];
-        const th=c[count],f=t=>{const row=feature(t);let value=th*z[t];for(let j=0;j<count;j++)value+=c[j]*row[j];return value+sea[(t+h)%per];};
-        f.theta=th;
+        const th=c[count];
         const att=weighted?chooseAttention(ctx,'arma',P,h,ts,(cc,rr)=>{const a=armaSeries(cc,rr,h),scale=sd1(Array.from(a.w.subarray(0,a.end+1)))||1,V=[];for(let t=m;t+h<=a.end;t++)V.push(Array.from({length:P},(_,i)=>a.w[t-i]/scale));return {V,y:[]};}):null;
-        return fitted(f,{phi,sea,innovation:z[end],signTheta:th,strategy:'direct-hr',horizon:h,longAR:al,hrOrder:m,...(att?{attention:att,attentionScale:sw}:{}),
-          ...(selection?{selectedLags:kept.slice(),selectionMethod:selection.method,selectionKeep:selection.keep}:{})});
+        const state={phi,sea,innovation:z[end],signTheta:th,strategy:'direct-hr',horizon:h,longAR:al,hrOrder:m,...(att?{attention:att,attentionScale:sw}:{}),
+          ...(selection?{selectedLags:kept.slice(),selectionMethod:selection.method,selectionKeep:selection.keep}:{})};
+        const at = j => w[j], base = j => sea[j%per];
+        const f = t => E.directPoint(state,t,at,base,z[t]);
+        f.theta=th;
+        return fitted(f,state);
       }
     },
   };
@@ -921,6 +953,209 @@
     },y);
     return {r:beta.slice(0,p),i:beta.slice(p),rank:beta.rank};
   }
+
+  /* ---------- FrugalCast-FM (2.0, Cyril 2026-12-18): frugal foundation model ----------
+     Fixed weights (fm.js, fm/*.bin), nothing fitted on the user's series, no cross-validation, no conformal interval:
+     the forecast distribution is the model's 101-class CDF. Origin t: inputs = the 96 last values S[t-95..t]
+     (the end of the learning series only when the test series follows it), target S[t+h], h = 1..24.
+     Window scale s = max(max of the window, 0.05 s1). s1: solar series = 99.9th centile (Hazen, = MATLAB prctile)
+     of the values already measured at t (the window and the test values up to t), never a later value;
+     other series: no floor (s1 = 0). Point forecast = median; limits and centiles from the CDF. */
+  const FMJS = root.FrugalCastFM || (typeof require === 'function' ? require('./fm.js') : null);
+  let FMW = null;
+  E.setFM = (w, id) => { FMW = w; FMW.id = id || 'local'; };
+  E.fmReady = () => !!FMW;
+  M.fm = {
+    name: 'FrugalCast-FM (frugal foundation model)', family: 'Foundation model', isFM: true, rawOnly: true, globalBand: true,
+    ref: ['protocol.html#fm', 'FrugalCast-FM: frugal foundation model'],
+  };
+  const FM_PAST = 96, FM_HMAX = 24;
+  function hazenTop(top, n, q) { // Hazen quantile of n values when `top` holds (ascending) at least the largest ones needed
+    const v = n * q + (0.5 + q * (1 - 0.5 - 0.5)) - 1, off = n - top.length, at = j => top[j - off];
+    if (v < 0) return at(0 < off ? off : 0);
+    if (v >= n - 1) return at(n - 1);
+    const lo = Math.floor(v), g = v - lo, a = at(lo), b = at(lo + 1), d = b - a;
+    return g >= 0.5 ? b - d * (1 - g) : a + d * g;
+  }
+  // s1 for every origin of `origins` (ascending): 99.9th centile of S[min(t-95, Ntr) .. t] (solar), else 0
+  // filled: optional mask (1 = value added by the gap-filling rule): left out of the centile, which counts measurements only (Codex D7)
+  function fmScales(S, Ntr, origins, solar, filled) {
+    if (!solar) return Float64Array.from(origins, () => 0);
+    const out = new Float64Array(origins.length), q = 0.999;
+    const K = Math.ceil(0.001 * S.length) + 3; let top = [], n = 0, from = -1;
+    const add = (v, j) => { if (filled && filled[j]) return; n++; let i = top.length; top.push(v); while (i > 0 && top[i - 1] > v) { top[i] = top[i - 1]; i--; } top[i] = v; if (top.length > K) top.shift(); };
+    origins.forEach((t, i) => {
+      const a = Math.min(t - FM_PAST + 1, Ntr);
+      if (a !== from) { // sliding window (still inside the learning series): recompute from scratch
+        top = []; n = 0; for (let j = a; j <= t; j++) add(S[j], j); from = a; out[i] = n ? hazenTop(top, n, q) : 0; return;
+      }
+      for (let j = (i ? origins[i - 1] + 1 : a); j <= t; j++) add(S[j], j);
+      out[i] = n ? hazenTop(top, n, q) : 0;
+    });
+    return out;
+  }
+  // reasons why FrugalCast-FM cannot run on this job (null = it can)
+  function fmWhy(cfg, S, Ntr) {
+    if (!FMJS) return 'fm.js was not loaded';
+    if (!FMW) return 'the FrugalCast-FM weights are not loaded';
+    if (!cfg.horizons.some(h => h <= FM_HMAX)) return `forecasts horizons 1 to ${FM_HMAX} steps only`;
+    // first origin = last learning value (Ntr - 1), so its window starts at Ntr - 96 (Codex D1, 2026-12-20); with a gap, inside the test series
+    const from = cfg.gap ? Ntr : Math.max(0, Ntr - FM_PAST);
+    for (let j = from; j < S.length; j++) if (!(S[j] >= 0)) return 'needs values ≥ 0 in the test series and in the input window (it cannot forecast a negative value); for a solar series, negative measurements are set to 0 when “Clip” is ticked';
+    return null;
+  }
+  /* One pass over the origins: hidden layer once per origin, then the 101-class CDF of every requested horizon <= 24
+     (only the columns of B for those horizons: same numbers as the full product, 12 times faster).
+     Kept between runs (2.0, Cyril 2026-12-18): a horizon is reused only if EVERYTHING the model sees is identical, checked
+     value by value: the series as the FM reads it (after cleaning; any change of file, split, filling or clipping changes it),
+     the learning length, the gap rule, the solar flag, the origin times and the weights. Otherwise it is computed again. */
+  const sameArr = (a, b) => { if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false; return true; };
+  function fmCacheValid(C, S, ctx, cfg) {
+    return !!(C && C.key && C.key.wid === FMW.id && C.key.Ntr === ctx.Ntr && C.key.gap === !!cfg.gap && C.key.solar === !!cfg.solar && sameArr(C.key.S, S) && sameArr(C.key.filled, ctx.fmFilled));
+  }
+  function runFM(S, ctx, cfg, hooks, frac, cache) {
+    const hs = cfg.horizons.filter(h => ctx.fmH.has(h)), K = FMJS.K;
+    const C = fmCacheValid(cache, S, ctx, cfg) ? cache : { key: { wid: FMW.id, Ntr: ctx.Ntr, gap: !!cfg.gap, solar: !!cfg.solar, S: Float64Array.from(S), filled: Uint8Array.from(ctx.fmFilled) }, byH: {} };
+    const byH = new Map(), todo = [];
+    for (const h of hs) {
+      const te = Int32Array.from(E.samples(ctx, h).te), e = C.byH[h];
+      if (e && sameArr(e.te, te)) byH.set(h, e); else { const n = te.length; const R = { te, n, s: new Float64Array(n), s1: new Float64Array(n), F: new Float64Array(n * K) }; byH.set(h, R); todo.push(h); }
+    }
+    if (todo.length) {
+      const hmin = Math.min(...todo), all = E.samples(ctx, hmin).te, s1 = fmScales(S, ctx.Ntr, all, !!cfg.solar, ctx.fmFilled);
+      let last = 0;
+      for (let i = 0; i < all.length; i++) {
+        const t = all[i];
+        if (hooks.stop && hooks.stop()) throw new Error('Stopped.');
+        const { v, s } = FMJS.features(S.subarray(t - FM_PAST + 1, t + 1), s1[i]), Hd = FMJS.hidden(FMW, v);
+        for (const h of todo) {
+          const R = byH.get(h); if (i >= R.n) continue;
+          R.s[i] = s; R.s1[i] = s1[i]; R.F.set(FMJS.cdf(FMW, Hd, h), i * K);
+        }
+        const now = Date.now();
+        if (hooks.progress && (now - last > 150 || i === all.length - 1)) { last = now; hooks.progress(frac((i + 1) / all.length), `FrugalCast-FM, origin ${i + 1} of ${all.length}`); }
+      }
+    }
+    // keep at most 6 horizons (about 8 MB each for 10,000 origins), the ones of this run first
+    const keep = {}; for (const h of hs) keep[h] = byH.get(h);
+    for (const h of Object.keys(C.byH)) if (Object.keys(keep).length < 6 && !(h in keep)) keep[h] = C.byH[h];
+    C.byH = keep;
+    const R0 = byH.get(Math.min(...hs));
+    return { byH: new Map([...byH].map(([h, R]) => [h, fmDerive(R, S, h, cfg)])), s1First: R0.s1[0], s1Last: R0.s1[R0.n - 1], origins: R0.n,
+      reused: hs.filter(h => !todo.includes(h)), cache: C };
+  }
+  /* From the kept CDFs: 99 centile classes (plots), the interval of this run and the PIT. Interval: lower and upper levels of
+     Prediction interval read from the model distribution, never conformal. Asymmetric (default): [Q(lower), Q(upper)].
+     Symmetric: median ± m, m the smallest margin whose model probability reaches upper - lower (balanced levels), lower limit
+     at 0 at most. Gaussian: the chosen asymmetric or symmetric rule still uses the model distribution. */
+  /* Interval of one forecast from its CDF F[o .. o+100] and scale s, the same in the scores, the 24-step panel and the
+     inspector (Codex D4, 2026-12-20): median, lower and upper limits, and the mode actually used. */
+  function fmInterval(F, o, s, cfg, dist, ord) {
+    const K = FMJS.K, sup = FMW.support, idx = a => { let k = 0; while (k < K && !(F[o + k] >= a - 1e-12)) k++; return k === K ? 0 : k; };
+    const gauss = cfg.bandKind === 'gaussian', sym = cfg.bandAsym === false; // Codex D11b: the interval kind (conformal/Gaussian) does not change FrugalCast-FM
+    if (sym && Math.abs(cfg.qlo + cfg.qhi - 1) > 1e-12) throw new Error('Symmetric intervals need balanced lower and upper levels; choose asymmetric intervals for separate tails.');
+    const med = s * sup[idx(0.5)];
+    if (!sym) return { med, lo: s * sup[idx(cfg.qlo)], hi: s * sup[idx(cfg.qhi)], mode: 'asymmetric', gauss, idx };
+    dist = dist || new Float64Array(K); ord = ord || Array.from({ length: K }, (_, k) => k);
+    for (let k = 0; k < K; k++) dist[k] = Math.abs(s * sup[k] - med);
+    ord.sort((a, b) => dist[a] - dist[b] || a - b);
+    let cum = 0, m = dist[ord[K - 1]];
+    for (const k of ord) { cum += F[o + k] - (k ? F[o + k - 1] : 0); if (cum >= cfg.qhi - cfg.qlo - 1e-12) { m = dist[k]; break; } }
+    let lo = Math.max(0, med - m), hi = med + m;
+    // Reconstructing the limits can round past a class already included in the mass.
+    for (const k of ord) {
+      if (dist[k] > m) break;
+      const z = s * sup[k];
+      lo = Math.min(lo, z); hi = Math.max(hi, z);
+    }
+    return { med, lo, hi, mode: 'symmetric', gauss, idx };
+  }
+  function fmDerive(R, S, h, cfg) {
+    const K = FMJS.K, sup = FMW.support, n = R.n, F = R.F;
+    const gauss = cfg.bandKind === 'gaussian', sym = cfg.bandAsym === false; // Codex D11b: the interval kind (conformal/Gaussian) does not change FrugalCast-FM
+    if (sym && Math.abs(cfg.qlo + cfg.qhi - 1) > 1e-12) throw new Error('Symmetric intervals need balanced lower and upper levels; choose asymmetric intervals for separate tails.');
+    const D = { n, s: R.s, cIdx: new Uint8Array(n * 99), lo: new Float64Array(n), hi: new Float64Array(n), pit: new Float64Array(2 * n), mode: sym ? 'symmetric' : 'asymmetric', gauss };
+    const dist = new Float64Array(K), ord = Array.from({ length: K }, (_, k) => k);
+    for (let i = 0; i < n; i++) {
+      const o = i * K, s = R.s[i], y = S[R.te[i] + h], I = fmInterval(F, o, s, cfg, dist, ord);
+      for (let k = 0; k < 99; k++) D.cIdx[i * 99 + k] = I.idx((k + 1) / 100);
+      D.lo[i] = I.lo; D.hi[i] = I.hi;
+      let below = 0, upto = 0; // F(y-) and F(y) of the step CDF on the support s * zsort
+      for (let k = 0; k < K; k++) { const z = s * sup[k]; if (z < y) below = F[o + k]; if (z <= y) upto = F[o + k]; }
+      D.pit[2 * i] = below; D.pit[2 * i + 1] = upto;
+    }
+    return D;
+  }
+  // forecast, limits, centiles and PIT of one horizon, in the units of the series (band interface of `band`)
+  function fmBand(R) {
+    const sup = FMW.support, val = (i, k) => R.s[i] * sup[k];
+    const pred = Array.from({ length: R.n }, (_, i) => val(i, R.cIdx[i * 99 + 49]));
+    const notes = {}, lv = 'the lower and upper levels of Prediction interval, read from the model distribution (no conformal calibration)';
+    notes.interval = R.gauss ? `Gaussian intervals do not apply; its interval uses ${lv}, ${R.mode} as chosen.`
+      : `${R.mode[0].toUpperCase() + R.mode.slice(1)} interval from ${lv}.`;
+    return { pred, bd: { lo: Array.from(R.lo), hi: Array.from(R.hi),
+      cq: (i, k) => val(i, R.cIdx[i * 99 + k]), cent: null, cph: null, sc: null, rlo: NaN, rhi: NaN, notes, mode: 'model-cdf',
+      calibration: { source: 'FrugalCast-FM cumulative distribution (no conformal calibration)', n: 0, mode: 'model-cdf', interval: R.mode },
+      offsets: null, pitSpan: (y, i) => [R.pit[2 * i], R.pit[2 * i + 1]] } };
+  }
+  /* Next 24 steps after the last value of the series, as the models see it (no metric: nothing observed yet).
+     Inputs: the last 96 values (the test series alone when it does not follow the learning series). Solar series with
+     the sun-position night rule: the future night steps are known in advance and get 0, as in the scored forecasts. */
+  function fmFilledMask(job, cfg) { // same mask as the run, on the series the panel reads (test alone when it does not follow)
+    const off = cfg.gap ? 0 : job.train.length, n = (cfg.gap ? 0 : job.train.length) + job.test.length, f = new Uint8Array(n);
+    for (const j of (Array.isArray(cfg.filledTest) ? cfg.filledTest : [])) if (Number.isInteger(j) && j >= 0 && j < job.test.length) f[off + j] = 1;
+    if (!cfg.gap) for (const j of (Array.isArray(cfg.filledLearn) ? cfg.filledLearn : [])) if (Number.isInteger(j) && j >= 0 && j < job.train.length) f[j] = 1;
+    return f;
+  }
+  E.fmFuture = function (job, levels, tAt) { // 2.0: tAt = origin index (slider of the panel); default: the last value
+    if (!FMJS || !FMW) throw new Error('the FrugalCast-FM weights are not loaded');
+    const cfg = job.cfg; ({ job } = clipMeasurements(job));
+    const S = Float64Array.from(cfg.gap ? job.test : job.train.concat(job.test)), Ntr = cfg.gap ? 0 : job.train.length;
+    if (S.length < FM_PAST) throw new Error(`FrugalCast-FM needs at least ${FM_PAST} values${cfg.gap ? ' in the test series (it does not follow the learning series)' : ''}`);
+    { const why = fmWhy(cfg, S, Ntr); if (why) throw new Error('FrugalCast-FM ' + why); } // same refusal as the run (Codex D8)
+    const tLast = S.length - 1, tFirst = Math.max(FM_PAST - 1, Ntr - 1); // first origin = first test issue time, as in the scores
+    const t = tAt === undefined || tAt === null ? tLast : Math.min(tLast, Math.max(tFirst, Math.round(tAt)));
+    if (!S.subarray(t - FM_PAST + 1, t + 1).every(v => v >= 0)) throw new Error('FrugalCast-FM needs values ≥ 0 in the 96 values up to the origin');
+    const filled = fmFilledMask(job, cfg), s1 = fmScales(S, Ntr, [t], !!cfg.solar, filled)[0], { v, s } = FMJS.features(S.subarray(t - FM_PAST + 1, t + 1), s1), Hd = FMJS.hidden(FMW, v);
+    const obs = Array.from(S.subarray(t + 1, Math.min(S.length, t + 1 + FM_HMAX))), obsFilled = obs.map((_, j) => !!filled[t + 1 + j]);
+    let night = null;
+    const c = cfg.solar;
+    if (c && c.night === 'sun') {
+      const stepMin = c.stepMin === undefined || c.stepMin === null ? (cfg.T >= 2 && 1440 % cfg.T === 0 ? 1440 / cfg.T : NaN) : c.stepMin, start = cfg.gap ? c.startTest : c.start;
+      if (stepMin > 0 && start) night = solarMask({ start, stepMin, stamp: c.stamp === undefined ? 'start' : c.stamp, lat: c.lat, lon: c.lon, dayMin: c.dayMin }, S.length + FM_HMAX).night.subarray(t + 1, t + 1 + FM_HMAX);
+    }
+    // night from observed zeros (as in the scores): known only where the value is already observed
+    const obsRule = !!(c && !night && !['sun', 'none'].includes(c.night)), isNight = j => (night ? !!night[j] : obsRule && j < obs.length && obs[j] === 0 && !obsFilled[j]);
+    levels = [cfg.qlo, 0.5, cfg.qhi]; // the levels of the run (Codex D4)
+    return { s1, s, levels, t, tFirst, tLast, ntr: Ntr, nTest: job.test.length, gap: !!cfg.gap, obs, obsFilled,
+      last: Array.from(S.subarray(Math.max(0, t + 1 - 3 * FM_HMAX), t + 1)), nightRule: night ? 'sun' : obsRule ? 'observed' : (c ? c.night : null),
+      mode: cfg.bandAsym === false ? 'symmetric' : 'asymmetric',
+      // q = [lower limit, median, upper limit], computed exactly as in the scores (Codex D4)
+      steps: Array.from({ length: FM_HMAX }, (_, j) => { const F = FMJS.cdf(FMW, Hd, j + 1), z = isNight(j), I = fmInterval(F, 0, s, cfg); return { h: j + 1, night: z, q: z ? [0, 0, 0] : [I.lo, I.med, I.hi] }; }) };
+  };
+  /* 2.0 (Cyril 2026-12-18): Inspect model inputs, FrugalCast-FM. One forecast start t (same index as fmFuture), one
+     horizon h: the 96 values read, the scale, the 160 inputs, the 101-class cumulative distribution and the observation. */
+  E.fmInspect = function (job, t, h, levels) {
+    if (!FMJS || !FMW) throw new Error('the FrugalCast-FM weights are not loaded');
+    const cfg = job.cfg; ({ job } = clipMeasurements(job));
+    const S = Float64Array.from(cfg.gap ? job.test : job.train.concat(job.test)), Ntr = cfg.gap ? 0 : job.train.length;
+    const tFirst = Math.max(FM_PAST - 1, Ntr - 1), tMax = S.length - 1 - h;
+    if (!(h >= 1 && h <= FM_HMAX)) throw new Error(`FrugalCast-FM forecasts horizons 1 to ${FM_HMAX} steps only`);
+    { const why = fmWhy(cfg, S, Ntr); if (why) throw new Error('FrugalCast-FM ' + why); } // same refusal as the run (Codex D8)
+    if (tMax < tFirst) throw new Error('no forecast start with an observation at this horizon');
+    t = Math.min(tMax, Math.max(tFirst, Math.round(t)));
+    const x = S.subarray(t - FM_PAST + 1, t + 1);
+    if (!x.every(v => v >= 0)) throw new Error('FrugalCast-FM needs values ≥ 0 in the 96 values up to the forecast start');
+    const filled = fmFilledMask(job, cfg), s1 = fmScales(S, Ntr, [t], !!cfg.solar, filled)[0], { v, s } = FMJS.features(x, s1), F = FMJS.cdf(FMW, FMJS.hidden(FMW, v), h);
+    let night = false; const c = cfg.solar;
+    if (c && c.night === 'sun') {
+      const stepMin = c.stepMin === undefined || c.stepMin === null ? (cfg.T >= 2 && 1440 % cfg.T === 0 ? 1440 / cfg.T : NaN) : c.stepMin, start = cfg.gap ? c.startTest : c.start;
+      if (stepMin > 0 && start) night = !!solarMask({ start, stepMin, stamp: c.stamp === undefined ? 'start' : c.stamp, lat: c.lat, lon: c.lon, dayMin: c.dayMin }, t + h + 1).night[t + h];
+    } else if (c && c.night !== 'none') night = S[t + h] === 0 && !filled[t + h];
+    levels = [cfg.qlo, 0.5, cfg.qhi]; const I = fmInterval(F, 0, s, cfg); // same limits as the scores (Codex D4)
+    return { mode: I.mode, t, h, tFirst, tMax, ntr: Ntr, gap: !!cfg.gap, nTest: job.test.length, window: Array.from(x), s, s1, inputs: Array.from(v), F: Array.from(F),
+      z: Array.from(FMW.support, u => s * u), y: S[t + h], yFilled: !!filled[t + h], night, levels, q: [I.lo, I.med, I.hi] };
+  };
   E.MODELS = M;
 
   // ---------- ELM (vectorized path with nested hidden sizes and incremental folds) ----------
@@ -1255,6 +1490,70 @@
     }
   };
 
+  /* 2.0 (Cyril 2026-12-23): CART and gradient boosting, the simplest form. Small by default; the user can choose the size, only Size (the lags) can be searched.
+     A tree asks questions "input < limit?" and answers the mean of the learning targets that gave the same answers.
+     CART (Breiman et al., 1984) is one tree. GB (Friedman, 2001, squared error) adds small trees: each one learns the errors
+     left by the previous ones. Both forecast the change from the last value, y(t+h) - y(t): a tree cannot answer outside the
+     values it has learned, so a trend would stop it. Inputs: the past values minus the last one, the last value, the clock.
+     No scaling: a change of unit keeps the same questions. MI or PACF can keep fewer past values; no PCA and no attention, which
+     mix the values and raised the validation error in 27 to 32 of 38 cases.
+     Limits tried: the 31 cuts that put the same number of learning values in 32 classes. */
+  const CLASSES = 32, MIN_LEAF = 20;
+  function cutsOf(x) { const s = Float64Array.from(x).sort(); return Array.from({ length: CLASSES - 1 }, (_, k) => s[Math.floor((k + 1) * s.length / CLASSES)]); }
+  function classesOf(x, cuts) { return Uint8Array.from(x, v => { let k = 0; while (k < cuts.length && v >= cuts[k]) k++; return k; }); }
+
+  // One tree on the errors of the given rows. The errors are updated in place: error = error - rate x answer.
+  function growTree(C, cuts, error, rows, depth, rate) {
+    const n = rows.length; let total = 0; for (let q = 0; q < n; q++) total += error[rows[q]];
+    let best = total * total / n, input = -1, cut = 0; // best split: largest (sum left)²/n left + (sum right)²/n right = smallest squared error; equal scores up to rounding: the first input is kept
+    if (depth > 0) C.forEach((c, j) => {
+      const sum = new Float64Array(CLASSES), count = new Uint32Array(CLASSES);
+      for (let q = 0; q < n; q++) { const i = rows[q]; sum[c[i]] += error[i]; count[c[i]]++; }
+      for (let k = 0, left = 0, m = 0; k < CLASSES - 1; k++) {
+        left += sum[k]; m += count[k];
+        if (m < MIN_LEAF || n - m < MIN_LEAF) continue;
+        const score = left * left / m + (total - left) ** 2 / (n - m);
+        if (score > best * (1 + 1e-9)) { best = score; input = j; cut = k; }
+      }
+    });
+    if (input < 0) { const value = rate * total / n; for (let q = 0; q < n; q++) error[rows[q]] -= value; return { value }; }
+    const c = C[input];
+    return { input, below: cuts[input][cut],
+      yes: growTree(C, cuts, error, rows.filter(i => c[i] <= cut), depth - 1, rate),
+      no: growTree(C, cuts, error, rows.filter(i => c[i] > cut), depth - 1, rate) };
+  }
+  const answer = (node, x) => { while (node.yes) node = x[node.input] < node.below ? node.yes : node.no; return node.value; };
+  const nodesOf = node => (node.yes ? 1 + nodesOf(node.yes) + nodesOf(node.no) : 1);
+  E.treesPredict = (state, x) => state.trees.reduce((s, tree) => s + answer(tree, x), state.start); // also used by the inspector and Local
+  E.treeNodes = nodesOf;
+
+  // y = function giving the prepared value at a step; lags, oldest first, end with 1, the last value; clock = sine and cosine inputs of the target step
+  E.treeInputs = (y, t, lags, clock) => lags.map(k => (k > 1 ? y(t - k + 1) - y(t) : y(t))).concat(clock);
+
+  // cfg.trees, optional: cartDepth 1 to 8, gbTrees 1 to 200, gbDepth 1 to 5, gbRate above 0 up to 1
+  E.treeDefaults = { cartDepth: 5, gbTrees: 50, gbDepth: 3, gbRate: 0.2 };
+  E.treeSettings = cfg => {
+    const s = { ...E.treeDefaults, ...cfg.trees }, whole = (v, max) => Number.isInteger(v) && v >= 1 && v <= max;
+    if (Object.keys(s).length !== 4 || !whole(s.cartDepth, 8) || !whole(s.gbTrees, 200) || !whole(s.gbDepth, 5) || !(s.gbRate > 0 && s.gbRate <= 1))
+      throw new Error('Trees: cartDepth is a whole number from 1 to 8, gbTrees from 1 to 200, gbDepth from 1 to 5, gbRate above 0 and up to 1.');
+    return s;
+  };
+
+  function fitTrees(ctx, h, ts, { LB: L }, trees, depth, rate) {
+    const kept = selectedInputs(ctx, h), all = kept && kept.method !== 'pca' ? kept.lags : Array.from({ length: L }, (_, k) => k + 1);
+    const lags = all.filter(k => k > 1).sort((a, b) => b - a).concat(1); // the last value is always kept: the forecast starts from it
+    const S = ctx.S, y = t => S[t], row = t => E.treeInputs(y, t, lags, timeFeat(ctx, t + h));
+    const X = ts.map(row), change = ts.map(t => S[t + h] - S[t]), start = mean(change), state = { lags, start, rate, trees: [] };
+    const inputs = X[0].map((_, j) => X.map(x => x[j])), cuts = inputs.map(cutsOf), C = inputs.map((x, j) => classesOf(x, cuts[j]));
+    const error = Float64Array.from(change, v => v - start), rows = Uint32Array.from(ts, (_, i) => i);
+    for (let k = 0; k < trees; k++) state.trees.push(growTree(C, cuts, error, rows, depth, rate));
+    return fitted(t => S[t] + E.treesPredict(state, row(t)), state);
+  }
+  M.cart = { name: 'CART (one regression tree)', family: 'Trees', usesInputs: true, isTree: true,
+    ref: ['https://doi.org/10.1201/9781315139470', 'Classification and regression trees'], fit: (ctx, h, ts, p) => fitTrees(ctx, h, ts, p, 1, E.treeSettings(ctx.cfg).cartDepth, 1) };
+  M.gb = { name: 'GB (gradient-boosted trees)', family: 'Trees', usesInputs: true, isTree: true,
+    ref: ['https://doi.org/10.1214/aos/1013203451', 'Gradient boosting machine'], fit(ctx, h, ts, p) { const s = E.treeSettings(ctx.cfg); return fitTrees(ctx, h, ts, p, s.gbTrees, s.gbDepth, s.gbRate); } };
+
 
   // ---------- running one model on one horizon ----------
 
@@ -1266,7 +1565,7 @@
   const keepCV = (smp, i) => !smp.cvKeep || smp.cvKeep[i] === 1;
   // plainState: copy of a fitted state with typed arrays as plain arrays and no functions or contexts, for the JSON export (2026-12-02)
   function plainState(s, depth = 0) {
-    if (s == null || depth > 8) return null;
+    if (s == null || depth > 16) return null; // 16: a CART tree of depth 8 goes 11 levels down
     if (typeof s === 'number' || typeof s === 'string' || typeof s === 'boolean') return s;
     if (typeof s === 'function') return undefined;
     if (ArrayBuffer.isView(s)) return Array.from(s);
@@ -1303,7 +1602,7 @@
   }
 
   function runAR(ctx, m, h, smp, clip, progress) {
-    const requested=selectedInputs(ctx,h),selection=(m===M.ar||(m===M.arma&&requested?.method!=='pca'))?requested:null;
+    const requested=selectedInputs(ctx,h),selection=(m===M.ar||((m===M.arma||m.isTree)&&requested?.method!=='pca'))?requested:null;
     const tr = smp.tr, lbs = selection ? [selection.pool] : ctx.cfg.opt.inputs ? ctx.cfg.lbOpts : [ctx.cfg.lbFixed];
     let best = null; const tried = [];
     for (const LB of lbs) {
@@ -1324,8 +1623,9 @@
     const f = m.fit(ctx, h, tr, { LB: best.LB, _trTs: tr });
     const chosen = { inputs: best.LB }; if (f.theta !== undefined) chosen.theta = +(+f.theta).toFixed(4);
     if (ctx.cfg.pca && f.state && f.state.row && f.state.row.P) chosen['PCA components'] = f.state.row.k; // K of the 95 % PCA, shown next to the lags
-    if (m === M.ar || (m===M.arma&&selection)) Object.assign(chosen, chosenInputDetails(ctx, h, f.state?.row));
-    return { tried: lbs.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, chosen, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, nparams: (selection ? (m===M.arma?selection.lags.length:f.state.row.k) : best.LB) + 1 + (m === M.arma ? 0 : timeFeat(ctx, 0).length) }; // 1.9.0 (U4): ARMA rows hold no clock input
+    if (m === M.ar || ((m===M.arma||m.isTree)&&selection)) Object.assign(chosen, chosenInputDetails(ctx, h, f.state?.row));
+    if (m.isTree) { chosen.inputs = f.state.lags.length; if (selection) chosen.lags = f.state.lags.slice().reverse(); chosen.trees = f.state.trees.length; chosen.nodes = f.state.trees.reduce((s, tree) => s + nodesOf(tree), 0); }
+    return { tried: lbs.length > 1 ? tried : [], pred: smp.te.map(t => clip(f(t))), resid: best.resid, chosen, cv: best.cv, cvFolds: best.cvFolds, fittedState: f.state, nparams: m.isTree ? chosen.nodes : (selection ? (m===M.arma?selection.lags.length:f.state.row.k) : best.LB) + 1 + (m === M.arma ? 0 : timeFeat(ctx, 0).length) }; // 1.9.0 (U4): ARMA rows hold no clock input
   }
 
   function elmParameters(m, cfg) {
@@ -1641,7 +1941,7 @@
      (non-randomised PIT for ties, see pitSpan) */
   function qq(y, p, bd, resid) {
     const r = Float64Array.from(resid).sort(), m = mean(r), s = sd1(r) || 1, normal = [];
-    for (let k = 1; k <= 99; k += 2) normal.push([probit(k / 100), (quantile(r, k / 100) - m) / s]);
+    if (r.length) for (let k = 1; k <= 99; k += 2) normal.push([probit(k / 100), (quantile(r, k / 100) - m) / s]); // FrugalCast-FM: no calibration errors
     const calib = [];
     if (!y.length) return { normal, calib, pit: [] };
     const spans = y.map((v, i) => pitSpan(v, bd, i));
@@ -1649,7 +1949,7 @@
     // PIT: position of each observation in its forecast distribution (99 centiles), histogram in 10 bins
     const pit = new Array(10).fill(0);
     for (let i = 0; i < y.length; i++) for (let j = 0; j < 10; j++) pit[j] += Gof(spans[i], (j + 1) / 10) - (j ? Gof(spans[i], j / 10) : 0);
-    return { normal, calib, pit: pit.map(v => v / y.length) };
+    return { normal, calib, pit: pit.map(v => v / y.length), ...(E.keepPit ? { spans } : {}) }; // keepPit: calibration tests only (fmtest), off on the page
   }
   function normalizer(values, norm) {
     if (norm === 'none') return { value: 1, method: 'none' };
@@ -1674,7 +1974,8 @@
     const n1 = ref > 0 ? mae / L(pers, 1) : NaN;
     const n2 = ref > 0 ? rmse / ref : NaN;
     const n3 = ref > 0 ? L(p, 3) / L(pers, 3) : NaN;
-    const notes = Object.assign({}, bd.notes || {});
+    const notes = Object.assign({}, (bd && bd.notes) || {});
+    const hasBand = !!(bd && bd.lo && bd.hi), hasCq = hasBand && typeof bd.cq === 'function'; // 2.0: Your forecast may have no bounds and has no centiles
     if (!n) notes.sample = 'No positive observed targets in the aligned test window.';
     else {
       if (normal.note) notes.normalization = normal.note;
@@ -1686,16 +1987,19 @@
     const constant = a => a.every(v => v === a[0]); // Pearson r is not defined when the forecasts or the observations are constant (1.6.1)
     let inside = 0, width = 0, crps = 0, wink = 0;
     for (let i = 0; i < n; i++) {
+      if (!hasBand) break;
       const lo = bd.lo[i], hi = bd.hi[i];
       if (lo <= y[i] && y[i] <= hi) inside++;
       width += hi - lo;
       // interval score (Winkler; Gneiting & Raftery 2007), with separate lower and upper levels
       wink += (hi - lo) + (y[i] < lo ? (lo - y[i]) / qlo : 0) + (y[i] > hi ? (y[i] - hi) / (1 - qhi) : 0);
+      if (!hasCq) continue;
       let s = 0; // CRPS from the 99 centiles: 2 x mean pinball loss
       for (let k = 0; k < 99; k++) { const q = bd.cq(i, k), u = y[i] - q, tau = (k + 1) / 100; s += u * (tau - (u < 0 ? 1 : 0)); }
       crps += 2 * s / 99;
     }
-    const mil = width / n, picp = inside / n;
+    const mil = hasBand ? width / n : NaN, picp = hasBand ? inside / n : NaN;
+    if (!hasBand) wink = NaN; if (!hasCq) crps = NaN;
     return { rmse, nrmse: rmse / den, mae, nmae: mae / den, mbe, nmbe: mbe / den, maxae, r2: sst > 0 ? 1 - sse / sst : NaN, r: n && !constant(y) && !constant(p) ? syp / Math.sqrt(sst * spp) : NaN,
       nice1: n1, nice2: n2, nice3: n3, niceS: (n1 + n2 + n3) / 3,
       picp, ace: picp - (qhi - qlo), mil, nmil: mil / den, wink: wink / n, crps: crps / n, ncrps: crps / n / den,
@@ -1716,18 +2020,48 @@
     return { job: Object.assign({}, job, { train: z(job.train), test: z(job.test) }), clipped: { learn: nl, test: nt } };
   }
   E.clipMeasurements = clipMeasurements;
-  // the two series as the models see them (same trimming and preparation as E.run), for the Data distributions panel
-  E.preparedView = function (train, test, cfg) {
+  // The same trimming and preparation as E.run. Optional supplied forecasts use this one learning fit for display.
+  E.preparedView = function (train, test, cfg, suppliedTest) {
     ({ train, test } = clipMeasurements({ train, test, cfg }).job);
     const gapTrim = cfg.gap && cfg.T >= 2 ? train.length % cfg.T : 0, tr = gapTrim ? train.slice(0, train.length - gapTrim) : train;
     const c = preparedContext(Float64Array.from(tr.concat(test)), tr.length, cfg);
-    return { train: Array.from(c.S.subarray(0, tr.length)), test: Array.from(c.S.subarray(tr.length)), rawTrain: tr, rawTest: test, ...(c.boxcox?{boxcox:c.boxcox}:{}) };
+    const view = { train: Array.from(c.S.subarray(0, tr.length)), test: Array.from(c.S.subarray(tr.length)), rawTrain: tr, rawTest: test, ...(c.boxcox ? { boxcox: c.boxcox } : {}) };
+    if (suppliedTest) {
+      view.yours = Array.from(suppliedTest, (v, j) => {
+        if (!Number.isFinite(v) || (c.boxcox && v <= 0)) return NaN;
+        const y = c.boxcox ? BC.forward(v, c.boxcox.boxcoxLambda) : v;
+        return c.prof ? y - c.prof[(tr.length + j) % c.prof.length] : (y - c.center) / c.scale;
+      });
+    }
+    return view;
   };
   E.modelWarnings = function(job) {
     const T=Number(job.cfg?.T), cycles=T>=2?Math.floor((job.train?.length||0)/T):0;
     if(!(T>=2)||!job.models?.includes('par')||cycles>=30)return [];
     return [{model:'par',code:'par-short-history',cycles,message:`PAR: the learning period covers only ${cycles} cycles, so each phase is fitted on about ${cycles} values; with so few values the per-phase coefficients can be unstable and forecasts can be far outside the observed range. Check the PAR forecasts before using them.`}];
   };
+  /* 2.0 (Cyril 2026-12-20): Your forecast. job.yours = {name, h, learn, test}: the user's forecasts, one per value of the
+     learning series (learn) and of the test series (test), null where there is none (never filled). The page reads the dates
+     and places each forecast on its value; each forecast was made h steps before that value. The test forecasts are scored;
+     the learning forecasts (out of sample) give the calibration errors of FrugalCast's own interval method (no bounds are
+     taken from the user). Returns null without job.yours. */
+  // Cyril 2026-12-20: at least 20 learning forecasts for the conformal interval (as a phase group of band); with 2 to 19, or when
+  // the conformal ranks are not reached, FrugalCast's Gaussian interval (forecast ± z·RMS of the errors) is used, and a note says so
+  E.YOURS_MIN_CONFORMAL = 20; E.YOURS_MIN_CALIB = 2;
+  E.checkYours = function (job, cfg) {
+    const Y = job.yours; if (!Y) return null;
+    const h = Number(Y.h), arr = (a, n, what) => {
+      if (!Array.isArray(a) && !ArrayBuffer.isView(a)) throw new Error(`Your forecasts: "${what}" must be a list of ${n} numbers (one per ${what === 'test' ? 'test' : 'learning'} value; null where there is none).`);
+      if (a.length !== n) throw new Error(`Your forecasts: "${what}" has ${a.length} values for ${n} ${what === 'test' ? 'test' : 'learning'} values.`);
+      return Float64Array.from(a, v => (v === null || v === undefined || v === '' ? NaN : Number(v)));
+    };
+    if (!Number.isInteger(h) || !(cfg.horizons || []).includes(h)) throw new Error(`Your forecasts: their horizon (${Y.h}) must be one of the horizons of the run (${(cfg.horizons || []).join(', ')}).`);
+    const test = arr(Y.test, job.test.length, 'test'), learn = arr(Y.learn, job.train.length, 'learn');
+    if (!test.some(Number.isFinite)) throw new Error('Your forecasts: no forecast on the test series.');
+    const name = String(Y.name || 'Your forecast').replace(/[<>]/g, '').slice(0, 40) || 'Your forecast';
+    return { name, h, test, learn };
+  };
+
   E.run = function (job, hooks) {
     hooks = hooks || {};
     const cfg = job.cfg;
@@ -1736,7 +2070,7 @@
     // not right after (cfg.gap): the test series starts at the hour of the first learning value, so the learning series
     // ends on whole periods; its last (length mod T) values are not used (Cyril 2026-11-25: no whole-periods rule for the user)
     const gapTrim = cfg.gap && cfg.T >= 2 ? job.train.length % cfg.T : 0;
-    if (gapTrim) job = Object.assign({}, job, { train: job.train.slice(0, job.train.length - gapTrim) });
+    if (gapTrim) job = Object.assign({}, job, { train: job.train.slice(0, job.train.length - gapTrim), ...(job.yours ? { yours: Object.assign({}, job.yours, { learn: Array.from(job.yours.learn || []).slice(0, job.train.length - gapTrim) }) } : {}) });
     const Sorig = Float64Array.from(job.train.concat(job.test));
     const ctx = preparedContext(Sorig, job.train.length, cfg);
     prepareInputSelection(job,ctx);
@@ -1753,9 +2087,18 @@
     // 1.8.0 (Cyril, 2026-12-04): values added by the gap-filling rule are not measurements; filled test targets are left
     // out of every score, paired test and diagnostic (common mask). cfg.filledTest = indices in the test series.
     const filledT = new Uint8Array(Sorig.length); let nFilledTest = 0;
+    const UF = E.checkYours(job, cfg);
+    if (UF) out.yours = { name: UF.name, h: UF.h, onTest: UF.test.filter(Number.isFinite).length, onLearning: UF.learn.filter(Number.isFinite).length, rule: 'Every model uses the same eligible test targets with your forecast and an available interval. Calibration uses eligible learning errors for a fixed interval, or errors available at each issue time for rolling Gaussian limits.' };
     for (const j of (Array.isArray(cfg.filledTest) ? cfg.filledTest : [])) if (Number.isInteger(j) && j >= 0 && j < job.test.length && !filledT[job.train.length + j]) { filledT[job.train.length + j] = 1; nFilledTest++; }
     if (nFilledTest) out.filled = { test: nFilledTest, testShare: nFilledTest / job.test.length, rule: 'filled test targets are left out of every score, paired test and diagnostic', byHorizon: [] };
     if (cfg.gap && cfg.weekly && (cfg.gapSameWeekday !== undefined ? cfg.gapSameWeekday : cfg.gapSameDay) !== true) throw new Error(cfg.gapSameWeekday !== undefined ? 'The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the week and at the same hour (untick “weekly”).' : 'The test series does not follow the learning series: the day of the week is used only when both series start on the same day of the year and at the same hour (untick “weekly”).');
+    if (cfg.cycles !== undefined) {
+      const extra = cfg.cycles, count = Array.isArray(extra) ? extra.length + !!cfg.weekly + !!cfg.annual : 9;
+      if (count > 2 || new Set(extra).size !== extra.length || extra.some(n => !Number.isInteger(n) || n < 2 || n === cfg.T)) throw new Error('Cycles 2 and 3: give at most two different whole numbers of steps, 2 or more, different from cycle 1.');
+      if (extra.length && !(cfg.T >= 2)) throw new Error('Cycles 2 and 3 need cycle 1.');
+      if (extra.some(n => n > job.train.length)) throw new Error('Cycles 2 and 3: the learning series must hold at least one full cycle.');
+      if (extra.length && cfg.gap) throw new Error('The test series was taken later: only a week or a year can be followed across the gap. Empty cycles 2 and 3.');
+    }
     if (cfg.gap && cfg.annual && cfg.gapSameDay !== true) throw new Error('The test series was taken later: the day of the year can be used only when both series start on the same day of the year and at the same hour (confirm it, or untick “annual”).');
     let sol = null;
     if (cfg.solar) {
@@ -1800,6 +2143,7 @@
     for (const id of job.models) {
       const m = M[id];
       if (!m) { out.skipped.push({ id, why: 'unknown model' }); continue; }
+      if (m.isFM) { const why = fmWhy(cfg, Sorig, ctx.Ntr); if (why) { out.skipped.push({ id, name: m.name, why }); continue; } }
       if (m.needs && cfg.T >= 2) { const why = m.needs(job, cfg); if (why) { out.skipped.push({ id, name: m.name, why }); continue; } }
       if (m.needsCycle && cfg.T < 2) { out.skipped.push({ id, name: m.name, why: 'needs a period, and the series was declared non-periodic (or with fewer than 2 steps per period)' }); continue; }
       if (m.needsPositive && !ctx.S.subarray(0, ctx.Ntr).every(v => v > 0)) { out.skipped.push({ id, name: m.name, why: 'needs strictly positive values' }); continue; }
@@ -1807,9 +2151,35 @@
       if (m.needsCycle && job.train.length < 3 * cfg.T) { out.skipped.push({ id, name: m.name, why: 'needs at least three periods in the learning series' }); continue; }
       ids.push(id);
     }
+    // values added by the gap-filling rule (test: cfg.filledTest; learning: cfg.filledLearn), for the FrugalCast-FM centile (Codex D7)
+    ctx.fmFilled = Uint8Array.from(filledT); for (const j of (Array.isArray(cfg.filledLearn) ? cfg.filledLearn : [])) if (Number.isInteger(j) && j >= 0 && j < job.train.length) ctx.fmFilled[j] = 1;
+    ctx.fmOn = ids.includes('fm'); let fmRes = null;
+    /* 2.0 (Codex D2, 2026-12-20): FrugalCast-FM takes part horizon by horizon. At a horizon <= 24 where no origin has its
+       96-value window, it is set aside with its reason and the other models keep their usual targets; where it takes part,
+       every model is scored on the same targets (origins with a full window). */
+    ctx.fmH = new Set();
+    if (ctx.fmOn) {
+      const cand = cfg.horizons.filter(h => h <= FM_HMAX); ctx.fmH = new Set(cand);
+      for (const h of cand) if (!E.samples(ctx, h).te.length) ctx.fmH.delete(h);
+      if (!ctx.fmH.size) { ids.splice(ids.indexOf('fm'), 1); ctx.fmOn = false; out.skipped.push({ id: 'fm', name: M.fm.name, why: cand.length ? `the test series is too short for its ${FM_PAST}-value input window at every chosen horizon` : `forecasts horizons 1 to ${FM_HMAX} steps only` }); }
+    }
+    const fmHs = cfg.horizons.filter(h => ctx.fmH.has(h));
     // amount of work, for the progress bar
     const unit = id => { const m = M[id]; if (m.isELMv) { const n = (cfg.opt.inputs ? cfg.lbOpts.length : 1) * ((cfg.opt.inputs || cfg.opt.neurons) ? cfg.ncand : cfg.ncandFixed); return n * m.grid.length * Math.max(...(cfg.opt.neurons ? cfg.nhOpts : [cfg.nhFixed])) / 50; } if (m.isELM) { const n = (cfg.opt.inputs ? cfg.lbOpts.length : 1) * ((cfg.opt.inputs || cfg.opt.neurons) ? cfg.ncand : cfg.ncandFixed); return n * Math.max(...(cfg.opt.neurons ? cfg.nhOpts : [cfg.nhFixed])) / 50; } if (m.usesInputs) return cfg.opt.inputs ? cfg.lbOpts.length : 1; return 0.2; };
-    const total = cfg.horizons.length * ids.reduce((s, id) => s + unit(id), 0) || 1; let done = 0;
+    const total = cfg.horizons.length * ids.reduce((s, id) => s + (M[id].isFM ? 0 : unit(id)), 0) + 2 * fmHs.length || 1; let done = 0;
+    if (ctx.fmOn) { // one pass for every horizon where it takes part, before the horizon loop
+      const share = 2 * fmHs.length / total;
+      fmRes = runFM(Sorig, ctx, cfg, hooks, f => f * share, job.fmCache || null); out.fmCache = fmRes.cache;
+      done += 2 * fmHs.length;
+      out.fm = { s1Rule: cfg.solar ? '99.9th centile (Hazen) of the values already measured at the origin: the 96-value window and the test values up to it' : 'none (window maximum only)',
+        s1First: fmRes.s1First, s1Last: fmRes.s1Last, origins: fmRes.origins, window: FM_PAST, horizons: '1 to ' + FM_HMAX, pretrained: true, reusedHorizons: fmRes.reused };
+      // 2.0 (Cyril 2026-12-18): coarse case. The 101 classes are 0.06 s wide (s ~ window maximum): a window that varies by
+      // less than 30 % of its maximum (high level, small changes: temperature in kelvin, exchange rates) is resolved coarsely.
+      { const all = E.samples(ctx, Math.min(...fmHs)).te; let nc = 0;
+        for (const t of all) { let lo = Infinity, hi = -Infinity; for (let j = t - FM_PAST + 1; j <= t; j++) { const v = Sorig[j]; if (v < lo) lo = v; if (v > hi) hi = v; } if (hi > 0 && hi - lo < 0.3 * hi) nc++; }
+        if (all.length && nc >= 0.5 * all.length) (out.modelWarnings = out.modelWarnings || []).push({ model: 'fm', code: 'fm-coarse', share: nc / all.length,
+          message: `FrugalCast-FM is coarse here: in ${Math.round(100 * nc / all.length)} % of the test windows the 96 values vary by less than 30 % of their maximum, while its forecast classes are at least 6 % of that maximum wide. It cannot follow small changes around a high level.` }); }
+    }
     for (const h of cfg.horizons) {
       const smp = E.samples(ctx, h);
       if (smp.tr.length < 50) throw new Error(`Horizon ${h}: only ${smp.tr.length} learning samples once the input windows are set aside; paste a longer learning series (at least ${3 * Math.max(...cfg.lbOpts) + h + 50} values).`);
@@ -1847,9 +2217,33 @@
         normalization: { method: cvNormal.method, denominator: cvNormal.value }, normalizationNote: cvNormal.note };
       const H = { h, t: smp.te.map(t => t + h - ctx.Ntr), y, models: {}, cvValidation };
       const solPick = sol && sol.scoreOn === 'day' ? smp.te.map((t, i) => (isDay(t + h) ? i : -1)).filter(i => i >= 0) : null;
-      const measured = nFilledTest ? smp.te.map((t, i) => (filledT[t + h] ? -1 : i)).filter(i => i >= 0) : null; // targets that are measurements
-      const pick = nFilledTest ? (solPick ? solPick.filter(i => !filledT[smp.te[i] + h]) : measured) : solPick;
-      if (nFilledTest) { out.filled.byHorizon.push({ h, excluded: smp.te.length - measured.length, scored: pick.length }); if (!pick.length && (solPick ? solPick.length : smp.te.length)) throw new Error(`Horizon ${h}: every scored test target is a filled value, so nothing can be scored.`); } // only when the mask itself empties the scored set (review Antigravity 2026-12-04)
+      const measured0 = nFilledTest ? smp.te.map((t, i) => (filledT[t + h] ? -1 : i)).filter(i => i >= 0) : null; // targets that are measurements
+      const pick0 = nFilledTest ? (solPick ? solPick.filter(i => !filledT[smp.te[i] + h]) : measured0) : solPick;
+      /* 2.0 (Cyril 2026-12-20): Your forecast. Its values are given by test index (the page matched them by date). A target
+         without the user's forecast is left out of every score, for every model (common mask, as for filled values). */
+      const uf = UF && UF.h === h ? UF : null, uIdx = uf ? smp.te.map(t => t + h - ctx.Ntr) : null;
+      const uHas = uf ? uIdx.map(k => Number.isFinite(uf.test[k])) : null, all = () => smp.te.map((t, i) => i);
+      // the user's learning errors (observed − forecast), measured values only, daytime only for a solar series
+      const uCal = []; if (uf) for (let j = 0; j < ctx.Ntr; j++) if (Number.isFinite(uf.learn[j]) && !ctx.fmFilled[j] && Number.isFinite(Sorig[j]) && (!sol || isDay(j))) uCal.push(j);
+      const uRes = uCal.map(j => Sorig[j] - clipO(uf.learn[j]));
+      /* Rolling Gaussian (Cyril 2026-12-20): with fewer than 2 learning forecasts, the interval at each test target is
+         forecast ± z·s, s = RMS of the user's errors already known at its issue time (learning errors and test errors at
+         test steps ≤ issue time). Causal: no error of a later target is used. A target with fewer than 2 known errors has
+         no interval; it is left out of the scores of every model (common mask). */
+      let uScale = null;
+      if (uf && uRes.length < E.YOURS_MIN_CALIB) {
+        const ok = k => Number.isFinite(uf.test[k]) && !filledT[ctx.Ntr + k] && Number.isFinite(Sorig[ctx.Ntr + k]) && (!sol || isDay(ctx.Ntr + k));
+        const nT = uf.test.length, cnt = new Float64Array(nT + 1), ss = new Float64Array(nT + 1); // prefix counts and sums of squares over the test steps
+        for (let k = 0; k < nT; k++) { const e = ok(k) ? Sorig[ctx.Ntr + k] - clipO(uf.test[k]) : 0; cnt[k + 1] = cnt[k] + (ok(k) ? 1 : 0); ss[k + 1] = ss[k] + e * e; }
+        const nL = uRes.length, sL = uRes.reduce((a, e) => a + e * e, 0);
+        uScale = uIdx.map(k => { const known = Math.max(0, Math.min(nT, k - h + 1)), n = nL + cnt[known]; return n >= 2 ? Math.sqrt((sL + ss[known]) / n) : NaN; });
+      }
+      const uOk = uf ? uHas.map((u, i) => u && (!uScale || Number.isFinite(uScale[i]))) : null; // a forecast, and an interval for it
+      const measured = uf ? (measured0 || all()).filter(i => uOk[i]) : measured0;
+      const pick = uf ? (pick0 || all()).filter(i => uOk[i]) : pick0;
+      if (uf) { (out.yours.byHorizon = out.yours.byHorizon || []).push({ h, targets: smp.te.length, withForecast: uHas.filter(Boolean).length, withInterval: uOk.filter(Boolean).length, scored: pick.length });
+        if (!pick.length) throw new Error(`Your forecasts: none of the scored test targets at horizon ${h} has your forecast. Check that your dates are those of the forecast values, on the test series.`); }
+      if (nFilledTest) { out.filled.byHorizon.push({ h, excluded: smp.te.length - measured0.length, scored: pick0 ? pick0.length : smp.te.length }); if (!pick.length && (solPick ? solPick.length : smp.te.length)) throw new Error(`Horizon ${h}: every scored test target is a filled value, so nothing can be scored.`); } // only when the mask itself empties the scored set (review Antigravity 2026-12-04)
       const subM = a => measured ? measured.map(i => a[i]) : a; // all hours (night included), filled targets left out
       const bandM = bd => measured ? { lo: subM(bd.lo), hi: subM(bd.hi), cq: (j, k) => bd.cq(measured[j], k), pitSpan: (v, j) => bd.pitSpan(v, measured[j]), notes: bd.notes } : bd;
       const sub = a => pick ? pick.map(i => a[i]) : a;
@@ -1877,7 +2271,16 @@
         const m = M[id], u = unit(id), nIt = (cfg.opt.inputs ? cfg.lbOpts.length : 1) * ((cfg.opt.inputs || cfg.opt.neurons) ? cfg.ncand : cfg.ncandFixed);
         const step = (m.isELM || m.isELMv) ? u / nIt : m.usesInputs ? 1 : u;
         const tick = () => { done += step; hooks.progress && hooks.progress(Math.min(1, done / total), `${m.name}, horizon ${h}`); };
-        let r; const useRaw = raw && m.rawOnly, mctx = useRaw ? raw.ctx : ctx;
+        let r, bd0, cres = [], fmR = null; const useRaw = raw && m.rawOnly, mctx = useRaw ? raw.ctx : ctx;
+        if (m.isFM) { // 2.0: pretrained, no fit, no CV, no conformal: forecast and distribution straight from the model's CDF
+          if (!ctx.fmH.has(h)) { out.skipped.push({ id, name: m.name, h, why: h > FM_HMAX ? `FrugalCast-FM forecasts horizons 1 to ${FM_HMAX} steps only` : `the test series is too short for its ${FM_PAST}-value input window at horizon ${h}` }); continue; }
+          const R = fmRes.byH.get(h);
+          if (R.n !== smp.te.length) throw new Error(`FrugalCast-FM: ${R.n} origins for ${smp.te.length} test issue times at horizon ${h}.`);
+          const fb = fmBand(R); bd0 = fb.bd; fmR = R;
+          r = { pred: fb.pred, nparams: FMW.W.length + FMW.b.length + FMW.B.length, chosen: { model: 'fixed weights (pretrained)', window: FM_PAST },
+            fittedState: { model: 'FrugalCast-FM', pretrained: true, window: FM_PAST, s1Rule: out.fm.s1Rule, s1First: out.fm.s1First, s1Last: out.fm.s1Last } };
+          tick();
+        } else {
         // 1.8.0 (2026-12-05): a model with no finite candidate on this series is set aside with its reason; the other models still run
         try {
           if (m.isELMv || m.isELM) r = runELM(ctx, m, h, smp, clip, tick, hooks.stop);
@@ -1897,7 +2300,7 @@
         const nOOF = smp.folds.reduce((s, { a, b }) => s + b - a, 0);
         if (r.resid.length !== nOOF) throw new Error(`${m.name}: ${r.resid.length} out-of-fold errors for ${nOOF} validation targets.`);
         const calFolds = smp.folds.length > 1 ? smp.folds.slice(1) : smp.folds, skip0 = smp.folds.length > 1 ? smp.folds[0].b - smp.folds[0].a : 0;
-        const cres = Array.prototype.slice.call(r.resid, skip0);
+        cres = Array.prototype.slice.call(r.resid, skip0);
         let ph = null;
         const perPhase = cfg.bandPhase && cfg.T >= 2 && !m.globalBand;
         if (perPhase) { // phase of the target of each calibration error
@@ -1908,9 +2311,10 @@
         // solar series: the global calibration group keeps daytime targets only (isDay, same rule as the scores)
         let gkeep = null;
         if (sol) { gkeep = []; for (const { a, b } of calFolds) for (let i = a; i < b; i++) gkeep.push(isDay(smp.tr[i] + h)); }
-        let bd0=band(r.pred,cres,cfg.qlo,cfg.qhi,cfg.boxcox?(v=>v):clipO,cfg.bandKind,r.scale,ph,asymmetric,gkeep);
+        bd0=band(r.pred,cres,cfg.qlo,cfg.qhi,cfg.boxcox?(v=>v):clipO,cfg.bandKind,r.scale,ph,asymmetric,gkeep);
         if(ctx.boxcox){const lambda=ctx.boxcox.boxcoxLambda,back=inverseBoxcoxDistribution(r.pred,bd0,lambda,clipO);r.boxcox={boxcoxLambda:lambda,forecast:r.pred,counts:back.counts};r.pred=back.pred;bd0=back.band;bd0.calibration={...bd0.calibration,boxcoxLambda:lambda,space:r.scale?'fold Box-Cox errors divided by fold volatility':'OOF predictions and observations remapped using the final Box-Cox lambda',selectionUnits:'original'};}
         bd0.calibration = Object.assign({}, bd0.calibration, { folds: `${smp.folds.length - calFolds.length + 1} to ${smp.folds.length} of ${smp.folds.length}`, perPhase: !!ph });
+        } // end of the fitted models (not FrugalCast-FM)
         if (bd0.notes && bd0.notes.interval) { // the note is about the calibration errors; the clip and the Box-Cox back-transform can make the exported side finite
           const zero = i => !!(night && night[i]), fin = (a, k) => a.every((v, i) => zero(i) || Number.isFinite(v)) && (typeof bd0.cq !== 'function' || r.pred.every((_, i) => zero(i) || Number.isFinite(bd0.cq(i, k)))) /* S1 below sets night values to 0 */, loF = fin(bd0.lo, 0), hiF = fin(bd0.hi, 98);
           const how = ctx.boxcox ? 'before the Box-Cox back-transform' : 'before clipping'; let t = bd0.notes.interval; if (loF) t = t.replace(' = −∞:', ` = −∞ ${how} (exported finite, at the bound):`); if (hiF) t = t.replace(' = +∞:', ` = +∞ ${how} (exported finite, at the bound):`);
@@ -1918,7 +2322,7 @@
           if (loF && hiF) t = t.replace(' Infinite values are exported explicitly; some probabilistic scores can be infinite.', '');
           bd0.notes = Object.assign({}, bd0.notes, { interval: `${m.name}: ${t}` });
         }
-        if (m.globalBand && cfg.bandPhase) bd0.notes = Object.assign({}, bd0.notes, { globalBand: `${m.name}: a constant forecast, so one global interval (not per phase).` });
+        if (m.globalBand && cfg.bandPhase && !m.isFM) bd0.notes = Object.assign({}, bd0.notes, { globalBand: `${m.name}: a constant forecast, so one global interval (not per phase).` });
         if (hooks.capture) hooks.capture({ id, h, ctx, smp, r, bd: bd0 });
         // solar rule (S1): observed 0 → forecast, limits and centiles 0; the forecast distribution there is a point mass at 0
         const bd = night ? Object.assign({}, bd0, { lo: bd0.lo.map((v, i) => (night[i] ? 0 : v)), hi: bd0.hi.map((v, i) => (night[i] ? 0 : v)),
@@ -1929,7 +2333,36 @@
           tried: (r.tried || []).map(o => Object.assign({}, o, { cvRmse: o.cv * (cfg.boxcox?1:s0) })), cvDen: cvNormal.value, cvFolds: r.cvFolds,
           cvRmse: r.cv * (cfg.boxcox?1:s0), score: scores(sy, sub(r.pred), sp, sbd, cfg.norm, cfg.qlo, cfg.qhi), resid: { lo: bd.rlo, hi: bd.rhi, n: cres.length },
           scoreAll: solPick ? scores(subM(y), subM(r.pred), subM(persAll), bandM(bd), cfg.norm, cfg.qlo, cfg.qhi) : undefined, night: night ? night.reduce((a, b) => a + b, 0) : 0,
-          interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null, fitted: exportState(id, r.fittedState), bandOffsets: bd0.offsets, ...(r.boxcox?{boxcox:r.boxcox}:{}) }; // fitted parameters (2026-12-02, Cyril: rerun outside FrugalCast); forecasts unchanged
+          interval: bd0.calibration, qq: qq(sy, sub(r.pred), sbd, cres), cent: bd.cent, cph: bd.cph, low0: clipO(-1) === 0, sc: r.scale ? bd.sc : null, fitted: exportState(id, r.fittedState), bandOffsets: bd0.offsets, ...(r.boxcox?{boxcox:r.boxcox}:{}),
+          ...(fmR ? { fmq: { idx: fmR.cIdx, s: Float64Array.from(fmR.s), sup: Array.from(FMW.support), night: night ? Uint8Array.from(night) : null } } : {}) }; // fmq: the 99 centiles of FrugalCast-FM (support class per origin), for the plots; fitted parameters (2026-12-02, Cyril: rerun outside FrugalCast); forecasts unchanged
+      }
+      if (uf) { // the same interval method as the models, calibrated on the errors of the user's learning-period forecasts
+        let pred = uIdx.map(k => clipO(uf.test[k]));
+        const cal = uCal, ures = uRes;
+        const perPhase = cfg.bandPhase && cfg.T >= 2, uph = perPhase ? { T: cfg.T, rph: cal.map(j => j % cfg.T), tph: smp.te.map(t => (t + h) % cfg.T) } : null;
+        const p0 = pred.map(v => (Number.isFinite(v) ? v : 0)), asy = cfg.bandAsym !== undefined ? cfg.bandAsym : true, gk = sol ? cal.map(j => isDay(j)) : null;
+        let ukind = cfg.bandKind, why = '';
+        if (uScale) { ukind = 'rolling-gaussian'; why = `${ures.length} forecast${ures.length === 1 ? '' : 's'} on the learning series (2 are needed for a fixed interval)`; }
+        if (!uScale && ukind !== 'gaussian' && ures.length < E.YOURS_MIN_CONFORMAL) { ukind = 'gaussian'; why = `only ${ures.length} forecasts on the learning series (${E.YOURS_MIN_CONFORMAL} are needed for the conformal interval)`; }
+        let ubd0 = uScale ? band(p0, [-1, 1], cfg.qlo, cfg.qhi, clipO, 'gaussian', uScale.map(v => (Number.isFinite(v) ? v : NaN)), null, asy, null) // grms of [−1, 1] = 1: offsets in units of s
+          : band(p0, ures, cfg.qlo, cfg.qhi, clipO, ukind, null, uph, asy, gk);
+        if (uScale) ubd0.calibration = { source: 'your errors known at each issue time (learning and earlier test steps)', mode: 'rolling-gaussian', n: ures.length, scale: uScale.map(v => (Number.isFinite(v) ? v : null)) };
+        const reached = b => uHas.every((u, i) => !u || (Number.isFinite(b.lo[i]) && Number.isFinite(b.hi[i]) && Number.isFinite(b.cq(i, 0)) && Number.isFinite(b.cq(i, 98))));
+        if (ukind === cfg.bandKind && ukind !== 'gaussian' && !reached(ubd0)) { ukind = 'gaussian'; why = `the conformal ranks of the ${Math.round(100 * cfg.qlo)} % and ${Math.round(100 * cfg.qhi)} % levels or of the 99 centiles need more than your ${ures.length} learning forecasts`; ubd0 = band(p0, ures, cfg.qlo, cfg.qhi, clipO, ukind, null, uph, asy, gk); }
+        ubd0.calibration = Object.assign({}, ubd0.calibration, { source: uScale ? ubd0.calibration.source : 'your forecasts on the learning series', errors: uScale ? 'your errors known at each issue time (observed minus forecast)' : `your ${ures.length} forecasts on the learning series (observed minus forecast)`, perPhase: !uScale && !!uph, kind: ukind, ...(why ? { gaussianBecause: why } : {}) });
+        const bound = (v, i) => !uOk[i] ? NaN : (night && night[i] ? 0 : v); // absence takes precedence over the night rule
+        const ubd = Object.assign({}, ubd0, { lo: ubd0.lo.map(bound), hi: ubd0.hi.map(bound),
+          cq: (i, k) => bound(ubd0.cq(i, k), i), pitSpan: (v, i) => (night && night[i] ? (v === 0 ? [0, 1] : v < 0 ? [0, 0] : [1, 1]) : ubd0.pitSpan(v, i)) });
+        if (night) pred = pred.map((v, i) => (uHas[i] && night[i] ? 0 : v));
+        const sbd = selectBand(ubd);
+        H.models.yours = { pred, lo: ubd.lo, hi: ubd.hi, has: uHas, chosen: {}, nparams: 0, isUser: true,
+          score: scores(sy, sub(pred), sp, sbd, cfg.norm, cfg.qlo, cfg.qhi), resid: { lo: ubd.rlo, hi: ubd.rhi, n: ures.length },
+          scoreAll: solPick ? scores(subM(y), subM(pred), subM(persAll), bandM(ubd), cfg.norm, cfg.qlo, cfg.qhi) : undefined,
+          night: night ? night.reduce((a, b) => a + b, 0) : 0, interval: ubd0.calibration, qq: qq(sy, sub(pred), sbd, ures), cent: ubd.cent, cph: ubd.cph, low0: clipO(-1) === 0, sc: uScale ? ubd.sc : null, bandOffsets: ubd0.offsets, calibrationIndex: cal };
+        if (ubd0.notes && ubd0.notes.phaseFallback) H.models.yours.score.notes.phaseFallback = `${uf.name}: ${ubd0.notes.phaseFallback}`;
+        if (why) H.models.yours.score.notes.gaussian = uScale
+          ? `${uf.name}: rolling Gaussian interval (forecast ± z·RMS of your errors known at each issue time), because ${why}. ${uOk.filter(Boolean).length < uHas.filter(Boolean).length ? `${(uHas.filter(Boolean).length - uOk.filter(Boolean).length).toLocaleString('en')} first target(s) without 2 known errors are left out of every model's scores.` : ''}`.trim()
+          : `${uf.name}: Gaussian interval (forecast ± z·RMS of your learning errors), because ${why}.`;
       }
       H.persistence = scores(sy, sp, sp, band(sp, [0], cfg.qlo, cfg.qhi, v => v, 'gaussian'), cfg.norm, cfg.qlo, cfg.qhi);
       out.horizons.push(H);
