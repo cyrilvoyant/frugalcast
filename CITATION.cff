@@ -23,6 +23,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.25560965"
     description: "Version 2.0.0"
+  - type: doi
+    value: "10.5281/zenodo.25570061"
+    description: "Version 2.0.1"
 license: PolyForm-Noncommercial-1.0.0
 url: "https://frugalcast.cyrilvoyant.com/"
 repository-code: "https://github.com/cyrilvoyant/frugalcast"
